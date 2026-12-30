@@ -10,12 +10,16 @@ public class AugmentManager : MonoBehaviour
     /// <summary>증강 선택 시 발생. (chosenType, displayLabel, offeredTypes)</summary>
     public static event Action<AugmentType, string, IReadOnlyList<string>> OnAugmentChosen;
 
+    /// <summary>핵심 증강 선택 시 발생. (chosenType, displayLabel, offeredTypes)</summary>
+    public static event Action<CoreAugmentType, string, IReadOnlyList<string>> OnCoreAugmentChosen;
+
     [Header("참조")]
     [SerializeField] private RunOrchestrator orchestrator;
     [SerializeField] private RunFlowController runFlow;
     [SerializeField] private PlayerController player;
     [SerializeField] private PlayerFractalHealth playerHealth;
     [SerializeField] private PlayerFragmentCritSettings playerCritSettings;
+    [SerializeField] private CoreAugmentRunner coreAugmentRunner;
 
     [Header("테마별 증강 풀")]
     [SerializeField] private List<AugmentDefinition> attackPool = new List<AugmentDefinition>();
@@ -26,20 +30,26 @@ public class AugmentManager : MonoBehaviour
     [SerializeField] private GameObject augmentLabelPrefab;
     [SerializeField] private Transform labelParent;
     [SerializeField] private float labelScalePerRectWidth = 0.08f;
+    [Tooltip("핵심 증강 라벨에서 description을 displayLabel 대비 어느 비율로 표시할지(%). 60 = 60% 크기")]
+    [Range(20f, 100f)]
+    [SerializeField] private float descriptionSizePercent = 60f;
 
     [Header("보스 처치 후 보상 및 클리어 방")]
-    [Tooltip("보스 처치 후 등장하는 프랙탈에 표시되는 고정 보상 라벨.")]
-    [SerializeField] private string postBossRewardLabel = "체력 회복\n+ 랜덤 증강";
+    [Tooltip("핵심 증강이 제시되지 않는 회차의 보스 처치 후 프랙탈에 표시되는 라벨.")]
+    [SerializeField] private string postBossRewardLabel = "체력 회복";
     
     [Tooltip("마지막 스테이지 보스를 잡고 열리는 최종 클리어 방에 표시할 텍스트")]
     [SerializeField] private string finalClearRoomLabel = "해방";
 
-    [Tooltip("보스 처치 후 랜덤 1개를 뽑을 별도 풀. 체력 전체 회복은 항상 함께 지급됩니다.")]
-    [SerializeField] private List<AugmentDefinition> bossRewardPool = new List<AugmentDefinition>();
+    [Header("핵심 증강 (Core Augment) — 1스테이지 클리어 후")]
+    [Tooltip("1스테이지 보스 처치 후 제시할 핵심 증강 풀 (4개 등록, 그 중 3개가 랜덤 제시됨).")]
+    [SerializeField] private List<CoreAugmentDefinition> coreAugmentPool = new List<CoreAugmentDefinition>();
+
+    [Header("핵심 증강 (Core Augment) — 2스테이지 클리어 후")]
+    [Tooltip("2스테이지 보스 처치 후 제시할 핵심 증강 풀 (4개 등록, 그 중 3개가 랜덤 제시됨).")]
+    [SerializeField] private List<CoreAugmentDefinition> coreAugmentPool2 = new List<CoreAugmentDefinition>();
 
     [Header("보스 보상 플로팅 텍스트")]
-    [Tooltip("플로팅 텍스트 기본 크기 (셀 크기 대비).")]
-    [SerializeField] private float floatingBaseScale = 0.6f;
     [Tooltip("생성 후 제자리에 머무르는 시간(초).")]
     [SerializeField] private float floatingHoldDuration = 0.6f;
     [Tooltip("홀드 후 플레이어에게 빨려 들어가는 시간(초).")]
@@ -54,6 +64,12 @@ public class AugmentManager : MonoBehaviour
     private GameObject labelPostBoss;
     private Rect postBossRewardRect;
 
+    private readonly List<Rect> postBossChoiceRects = new List<Rect>();
+    private readonly List<CoreAugmentDefinition> postBossCoreOffers = new List<CoreAugmentDefinition>();
+    private readonly List<GameObject> postBossLabels = new List<GameObject>();
+    private bool useCoreAugmentFlow;
+    private bool useCoreAugmentFlow2;
+
     private void Reset()
     {
         orchestrator = FindFirstObjectByType<RunOrchestrator>();
@@ -61,6 +77,7 @@ public class AugmentManager : MonoBehaviour
         player = FindFirstObjectByType<PlayerController>();
         playerHealth = FindFirstObjectByType<PlayerFractalHealth>();
         playerCritSettings = FindFirstObjectByType<PlayerFragmentCritSettings>();
+        coreAugmentRunner = FindFirstObjectByType<CoreAugmentRunner>();
     }
 
     private void OnEnable()
@@ -71,15 +88,25 @@ public class AugmentManager : MonoBehaviour
         if (playerHealth == null) playerHealth = FindFirstObjectByType<PlayerFractalHealth>();
         if (playerCritSettings == null) playerCritSettings = FindFirstObjectByType<PlayerFragmentCritSettings>();
 
+        useCoreAugmentFlow = coreAugmentPool != null && coreAugmentPool.Count > 0;
+        useCoreAugmentFlow2 = coreAugmentPool2 != null && coreAugmentPool2.Count > 0;
+
         if (orchestrator != null)
         {
             orchestrator.OnFractalChoicePresented += HandlePresented;
             orchestrator.OnFractalChoiceEntered += HandleEntered;
             orchestrator.OnPostBossFractalPresented += HandlePostBossPresented;
             orchestrator.OnPostBossFractalEntered += HandlePostBossEntered;
+            orchestrator.OnBossDefeated += HandleBossDefeated;
 
             orchestrator.OverrideChoiceCount = ThemeCount;
+
+            if (useCoreAugmentFlow)
+                orchestrator.PostBossChoiceCount = ThemeCount;
         }
+
+        if (coreAugmentRunner == null && player != null)
+            coreAugmentRunner = player.GetComponent<CoreAugmentRunner>();
     }
 
     private void OnDisable()
@@ -90,10 +117,13 @@ public class AugmentManager : MonoBehaviour
             orchestrator.OnFractalChoiceEntered -= HandleEntered;
             orchestrator.OnPostBossFractalPresented -= HandlePostBossPresented;
             orchestrator.OnPostBossFractalEntered -= HandlePostBossEntered;
+            orchestrator.OnBossDefeated -= HandleBossDefeated;
 
             orchestrator.OverrideChoiceCount = 0;
+            orchestrator.PostBossChoiceCount = 1;
         }
         DestroyChoiceLabels();
+        DestroyPostBossLabels();
         DestroyLabel(ref labelPostBoss);
     }
 
@@ -190,6 +220,9 @@ public class AugmentManager : MonoBehaviour
     {
         if (d == null) return;
 
+        if (SoundManager.soundManager != null)
+            SoundManager.soundManager.PlaySFX(SoundManager.SFX.PickSkill);
+
         switch (d.Type)
         {
             case AugmentType.MoveSpeed:
@@ -236,7 +269,14 @@ public class AugmentManager : MonoBehaviour
         choiceLabels.Clear();
     }
 
-    private GameObject CreateLabelText(Rect rect, string labelText)
+    private void DestroyPostBossLabels()
+    {
+        for (int i = 0; i < postBossLabels.Count; i++)
+            if (postBossLabels[i] != null) Destroy(postBossLabels[i]);
+        postBossLabels.Clear();
+    }
+
+    private GameObject CreateLabelText(Rect rect, string labelText, string description = null)
     {
         if (augmentLabelPrefab == null) return null;
 
@@ -248,31 +288,179 @@ public class AugmentManager : MonoBehaviour
         go.transform.localScale = Vector3.one * scale;
 
         TMP_Text text = go.GetComponentInChildren<TMP_Text>();
-        if (text != null) text.text = labelText;
+        if (text != null)
+        {
+            if (!string.IsNullOrEmpty(description))
+            {
+                // TMP rich text size 태그로 설명을 작은 크기로 두 번째 줄에 표시.
+                text.text = $"{labelText}\n<size={descriptionSizePercent:0}%>{description}</size>";
+                text.richText = true;
+            }
+            else
+            {
+                text.text = labelText;
+            }
+        }
 
         return go;
     }
 
-    private void HandlePostBossPresented(Rect rect)
+    private void HandlePostBossPresented(IReadOnlyList<Rect> rects)
     {
         DestroyLabel(ref labelPostBoss);
-        postBossRewardRect = rect;
+        DestroyPostBossLabels();
+        postBossChoiceRects.Clear();
+        postBossCoreOffers.Clear();
 
-        if (!FractalChoiceEntryGate.IsValidRect(rect)) return;
+        if (rects == null || rects.Count == 0) return;
 
         if (!HasNextStageAfterCurrent())
-            labelPostBoss = CreateLabelText(rect, finalClearRoomLabel);
+        {
+            if (FractalChoiceEntryGate.IsValidRect(rects[0]))
+                labelPostBoss = CreateLabelText(rects[0], finalClearRoomLabel);
+            return;
+        }
+
+        List<CoreAugmentDefinition> activePool = GetActiveCorePool();
+        if (activePool != null && activePool.Count > 0 && rects.Count >= 2)
+        {
+            List<CoreAugmentDefinition> picked = PickRandomCoreAugments(activePool, ThemeCount);
+            for (int i = 0; i < rects.Count && i < picked.Count; i++)
+            {
+                postBossChoiceRects.Add(rects[i]);
+                postBossCoreOffers.Add(picked[i]);
+
+                GameObject lbl = null;
+                if (FractalChoiceEntryGate.IsValidRect(rects[i]))
+                    lbl = CreateLabelText(rects[i], picked[i].DisplayLabel, picked[i].Description);
+                postBossLabels.Add(lbl);
+            }
+        }
         else
-            labelPostBoss = CreateLabelText(rect, postBossRewardLabel);
+        {
+            postBossRewardRect = rects[0];
+            if (FractalChoiceEntryGate.IsValidRect(rects[0]))
+                labelPostBoss = CreateLabelText(rects[0], postBossRewardLabel);
+        }
     }
 
-    private void HandlePostBossEntered(Rect rect)
+    /// <summary>
+    /// 첫 번째 스테이지를 막 클리어한 시점인지 여부.
+    /// HandlePostBossPresented가 호출될 때 <see cref="RunFlowController.CurrentStageIndex"/>는
+    /// 아직 증가 전(=방금 클리어한 스테이지 인덱스)이므로 0이면 첫 클리어.
+    /// </summary>
+    private bool IsFirstStageClear()
+    {
+        return runFlow != null && runFlow.CurrentStageIndex == 0;
+    }
+
+    /// <summary>두 번째 스테이지(currentStageIndex == 1)를 막 클리어한 시점인지 여부.</summary>
+    private bool IsSecondStageClear()
+    {
+        return runFlow != null && runFlow.CurrentStageIndex == 1;
+    }
+
+    /// <summary>현재 클리어한 스테이지에 맞는 핵심 증강 풀을 반환. 해당 없으면 null.</summary>
+    private List<CoreAugmentDefinition> GetActiveCorePool()
+    {
+        if (useCoreAugmentFlow && IsFirstStageClear())
+            return coreAugmentPool;
+        if (useCoreAugmentFlow2 && IsSecondStageClear())
+            return coreAugmentPool2;
+        return null;
+    }
+
+    private void HandlePostBossEntered(Rect rect, int chosenIndex)
     {
         DestroyLabel(ref labelPostBoss);
 
-        if (!HasNextStageAfterCurrent()) return;
-        
-        ApplyPostBossFixedReward();
+        if (!HasNextStageAfterCurrent())
+        {
+            DestroyPostBossLabels();
+            return;
+        }
+
+        if (postBossCoreOffers.Count > 0)
+        {
+            ApplyCoreAugmentChoice(chosenIndex);
+        }
+        else
+        {
+            DestroyPostBossLabels();
+            ApplyPostBossFixedReward();
+        }
+
+        // 다음 보스 처치 시점에 핵심 증강 풀이 남아 있으면 복수 선택지를 유지,
+        // 없으면 단일 회복 보상으로 떨어뜨린다.
+        bool nextBossNeedsCorePool = useCoreAugmentFlow2 && IsFirstStageClear();
+        if (orchestrator != null)
+            orchestrator.PostBossChoiceCount = nextBossNeedsCorePool ? ThemeCount : 1;
+    }
+
+    private void HandleBossDefeated()
+    {
+        if (playerHealth != null) playerHealth.Refill();
+    }
+
+    private void ApplyCoreAugmentChoice(int chosenIndex)
+    {
+        CoreAugmentDefinition chosen = null;
+        if (chosenIndex >= 0 && chosenIndex < postBossCoreOffers.Count)
+            chosen = postBossCoreOffers[chosenIndex];
+
+        for (int i = 0; i < postBossLabels.Count; i++)
+        {
+            if (postBossLabels[i] == null) continue;
+            if (i == chosenIndex)
+            {
+                TMP_Text text = postBossLabels[i].GetComponentInChildren<TMP_Text>();
+                float startScale = postBossLabels[i].transform.localScale.x;
+                StartCoroutine(HoldThenShrinkToPlayer(postBossLabels[i], text, startScale));
+            }
+            else
+            {
+                Destroy(postBossLabels[i]);
+            }
+        }
+        postBossLabels.Clear();
+
+        if (chosen != null && coreAugmentRunner != null)
+        {
+            coreAugmentRunner.ActivateAugment(chosen);
+            if (SoundManager.soundManager != null)
+                SoundManager.soundManager.PlaySFX(SoundManager.SFX.PickSkill);
+            Debug.Log($"[Augment] 핵심 증강 선택: {chosen.DisplayLabel} ({chosen.Type})");
+
+            List<string> offered = new List<string>();
+            for (int i = 0; i < postBossCoreOffers.Count; i++)
+                offered.Add(postBossCoreOffers[i] != null ? postBossCoreOffers[i].Type.ToString() : "None");
+            OnCoreAugmentChosen?.Invoke(chosen.Type, chosen.DisplayLabel, offered);
+        }
+        else
+        {
+            Debug.Log("[Augment] 보스 처치 후 보상: 풀회복 (핵심 증강 적용 실패)");
+        }
+
+        postBossChoiceRects.Clear();
+        postBossCoreOffers.Clear();
+    }
+
+    private List<CoreAugmentDefinition> PickRandomCoreAugments(List<CoreAugmentDefinition> pool, int count)
+    {
+        List<CoreAugmentDefinition> valid = new List<CoreAugmentDefinition>();
+        for (int i = 0; i < pool.Count; i++)
+            if (pool[i] != null) valid.Add(pool[i]);
+
+        for (int i = valid.Count - 1; i > 0; i--)
+        {
+            int j = UnityEngine.Random.Range(0, i + 1);
+            CoreAugmentDefinition tmp = valid[i];
+            valid[i] = valid[j];
+            valid[j] = tmp;
+        }
+
+        int take = Mathf.Min(count, valid.Count);
+        return valid.GetRange(0, take);
     }
 
     private bool HasNextStageAfterCurrent()
@@ -283,41 +471,7 @@ public class AugmentManager : MonoBehaviour
 
     private void ApplyPostBossFixedReward()
     {
-        if (playerHealth != null) playerHealth.Refill();
-
-        AugmentDefinition picked = PickRandomValid(bossRewardPool);
-        if (picked != null)
-        {
-            Apply(picked);
-            SpawnBossRewardFloatingText(picked.DisplayLabel);
-            Debug.Log($"[Augment] 보스 처치 후 보상: 풀회복 + {picked.DisplayLabel}");
-        }
-        else
-        {
-            Debug.Log("[Augment] 보스 처치 후 보상: 풀회복 (보스 보상 풀이 비어 있어 증강 없음)");
-        }
-    }
-
-    private void SpawnBossRewardFloatingText(string message)
-    {
-        if (augmentLabelPrefab == null || player == null) return;
-
-        FractalScaler playerScaler = player.GetComponent<FractalScaler>();
-        float cellWidth = 1f;
-        if (playerScaler != null && playerScaler.CurrentCell != null)
-            cellWidth = playerScaler.CurrentCell.Bounds.width;
-
-        Vector3 startPos = player.transform.position;
-        Transform parent = labelParent != null ? labelParent : transform;
-        GameObject go = Instantiate(augmentLabelPrefab, startPos, Quaternion.identity, parent);
-
-        float startScale = Mathf.Max(0.01f, cellWidth * floatingBaseScale);
-        go.transform.localScale = Vector3.one * startScale;
-
-        TMP_Text text = go.GetComponentInChildren<TMP_Text>();
-        if (text != null) text.text = message;
-
-        StartCoroutine(HoldThenShrinkToPlayer(go, text, startScale));
+        // 풀회복은 보스 처치 시점(HandleBossDefeated)으로 옮겨졌음. 여기는 별도 처리 없음.
     }
 
     private IEnumerator HoldThenShrinkToPlayer(GameObject go, TMP_Text text, float startScale)

@@ -24,7 +24,7 @@ public class SynchronizedCrossPattern : IBossPattern
         if (bulletPrefab == null) yield break;
 
         // 🌟 1단계 그리드 가두기 준비
-        CellData playerCellD0 = context.Grid.GetPlayerCurrentCell(context.Player);
+        CellData playerCellD0 = context.GetSubdivideTargetExcludingPlayerAndBoss();
         List<CellData> subCellsD1 = null;
         List<BendingBulletController> spawnedBullets = new List<BendingBulletController>();
 

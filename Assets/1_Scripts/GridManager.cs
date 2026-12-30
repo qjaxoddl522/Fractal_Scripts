@@ -69,7 +69,7 @@ public class GridManager : MonoBehaviour
             CellData playerCell = GetPlayerCurrentCell(playerController.transform);
             if (playerCell != null)
             {
-                CurrentActiveRoomBounds = playerCell.Depth > 0 ? playerCell.ParentBounds : Rect.zero;
+                CurrentActiveRoomBounds = playerCell.Depth > 0 ? playerCell.ParentBounds : MapBounds;
                 
                 PlayerCurrentDepth = playerCell.Depth;
             }

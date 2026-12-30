@@ -57,6 +57,10 @@ public class TripleChargePattern : IBossPattern
     [Header("Damage")]
     [SerializeField] private int contactDamage = 1;
 
+    [Header("Sound")]
+    [Tooltip("돌진 시작 시 재생할 SFX")]
+    [SerializeField] private SoundManager.SFX chargeSfx = SoundManager.SFX.BossCharge;
+
     [Header("Flow")]
     [SerializeField] private bool isBlocking = true;
     public bool IsBlocking => isBlocking;
@@ -170,6 +174,7 @@ public class TripleChargePattern : IBossPattern
             // ==========================================
             if (ctx.Boss == null) yield break;
 
+            SoundManager.soundManager?.PlaySFX(chargeSfx);
             if (bossCtrl != null) bossCtrl.SetContactDamage(true);
 
             float speed = currentChargeSpeed;
@@ -196,7 +201,8 @@ public class TripleChargePattern : IBossPattern
                     Vector2 hitPos = bossPos + delta * hitT;
                     ReflectOffWall(ref currentDir, hitPos, bounceRect, padding);
                     float remaining = frameDist * (1f - hitT);
-                    ctx.Boss.position = (Vector3)(hitPos + currentDir * remaining);
+                    ctx.Boss.position = (Vector3)ClampInsidePaddedRect(
+                        hitPos + currentDir * remaining, bounceRect, padding);
                     speed *= bounceSpeedDecay;
 
                     dirAngle = Mathf.Atan2(currentDir.y, currentDir.x) * Mathf.Rad2Deg;
@@ -204,7 +210,8 @@ public class TripleChargePattern : IBossPattern
                 }
                 else
                 {
-                    ctx.Boss.position = (Vector3)(bossPos + delta);
+                    ctx.Boss.position = (Vector3)ClampInsidePaddedRect(
+                        bossPos + delta, bounceRect, padding);
                 }
 
                 speed *= Mathf.Exp(-chargeDrag * dt);
@@ -233,7 +240,7 @@ public class TripleChargePattern : IBossPattern
                 if (ctx.Player != null)
                 {
                     float hitRadius = padding + baseMultiplier * 0.1f;
-                    if (Vector2.Distance(ctx.Boss.position, ctx.Player.position) < hitRadius)
+                    if (SegmentIntersectsCircle(bossPos, ctx.Boss.position, ctx.Player.position, hitRadius))
                     {
                         PlayerFractalHealth health = ctx.Player.GetComponent<PlayerFractalHealth>();
                         if (health != null) health.TakeDamage(contactDamage);
@@ -310,7 +317,7 @@ public class TripleChargePattern : IBossPattern
                 bounces++;
 
                 float postDist = stepDist * (1f - hitT);
-                pos = hitPos + simDir * postDist;
+                pos = ClampInsidePaddedRect(hitPos + simDir * postDist, bounceRect, padding);
                 totalDist += postDist;
 
                 if (count < maxSamples)
@@ -322,7 +329,7 @@ public class TripleChargePattern : IBossPattern
             }
             else
             {
-                pos += delta;
+                pos = ClampInsidePaddedRect(pos + delta, bounceRect, padding);
                 totalDist += stepDist;
 
                 positions[count] = (Vector3)pos;
@@ -434,6 +441,24 @@ public class TripleChargePattern : IBossPattern
             dir.y = -dir.y;
 
         dir.Normalize();
+    }
+
+    private static Vector2 ClampInsidePaddedRect(Vector2 pos, Rect rect, float padding)
+    {
+        pos.x = Mathf.Clamp(pos.x, rect.xMin + padding, rect.xMax - padding);
+        pos.y = Mathf.Clamp(pos.y, rect.yMin + padding, rect.yMax - padding);
+        return pos;
+    }
+
+    private static bool SegmentIntersectsCircle(Vector2 segStart, Vector2 segEnd, Vector2 center, float radius)
+    {
+        Vector2 ab = segEnd - segStart;
+        float abLenSq = Vector2.Dot(ab, ab);
+        if (abLenSq < 0.0001f)
+            return Vector2.Distance(segStart, center) < radius;
+        float t = Mathf.Clamp01(Vector2.Dot(center - segStart, ab) / abLenSq);
+        Vector2 closest = segStart + t * ab;
+        return Vector2.Distance(closest, center) < radius;
     }
 
     private static void DestroyObj(GameObject obj)

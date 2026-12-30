@@ -14,7 +14,6 @@ using Unity.Services.Core;
 public class Debugger : MonoBehaviour
 {
     [SerializeField] private bool startDataCollection = true;
-    [SerializeField] private bool sendEvents = true;
     [SerializeField] private bool logToDebug = true;
 
     private bool _initialized;
@@ -70,6 +69,7 @@ public class Debugger : MonoBehaviour
     {
         RunOrchestrator.OnStaticEvent += OnOrchestratorStatic;
         AugmentManager.OnAugmentChosen += HandleAugmentChosen;
+        AugmentManager.OnCoreAugmentChosen += HandleCoreAugmentChosen;
         BossController.OnPatternAttackCounted += HandlePatternAttackCounted;
     }
 
@@ -77,6 +77,7 @@ public class Debugger : MonoBehaviour
     {
         RunOrchestrator.OnStaticEvent -= OnOrchestratorStatic;
         AugmentManager.OnAugmentChosen -= HandleAugmentChosen;
+        AugmentManager.OnCoreAugmentChosen -= HandleCoreAugmentChosen;
         BossController.OnPatternAttackCounted -= HandlePatternAttackCounted;
 
         if (_playerHealth != null)
@@ -154,7 +155,6 @@ public class Debugger : MonoBehaviour
         if (logToDebug)
             Debug.Log($"[Debugger] stage_cleared | stage={stageName} floor={dungeonFloor} boss={isBoss} clear_time={clearSeconds:F2}s");
 
-        if (!sendEvents) return;
         try
         {
             var e = new CustomEvent("stage_cleared");
@@ -183,7 +183,6 @@ public class Debugger : MonoBehaviour
         if (logToDebug)
             Debug.Log($"[Debugger] boss_pattern_attack | stage={stageName} floor={floor} pattern={patternName} attacks={attackCount}");
 
-        if (!sendEvents) return;
         try
         {
             var e = new CustomEvent("boss_pattern_attack");
@@ -214,7 +213,6 @@ public class Debugger : MonoBehaviour
         if (logToDebug)
             Debug.Log($"[Debugger] augment_chosen | stage={stageName} floor={floor} type={type} offered=[{offeredStr}] hearts={remainingHearts}/{maxHearts}");
 
-        if (!sendEvents) return;
         try
         {
             var e = new CustomEvent("augment_chosen");
@@ -234,6 +232,39 @@ public class Debugger : MonoBehaviour
     }
 
     // ==========================================
+    // 핵심 증강 선택
+    // ==========================================
+
+    private void HandleCoreAugmentChosen(CoreAugmentType type, string displayLabel, IReadOnlyList<string> offeredTypes)
+    {
+        string stageName = GetStageName();
+        int floor = GetDungeonFloor();
+        int remainingHearts = _playerHealth != null ? _playerHealth.CurrentHearts : 0;
+        int maxHearts = _playerHealth != null ? _playerHealth.MaxHearts : 0;
+
+        string offeredStr = offeredTypes != null ? string.Join(",", offeredTypes) : "";
+        if (logToDebug)
+            Debug.Log($"[Debugger] core_augment_chosen | stage={stageName} floor={floor} type={type} offered=[{offeredStr}] hearts={remainingHearts}/{maxHearts}");
+
+        try
+        {
+            var e = new CustomEvent("core_augment_chosen");
+            e["stage_name"] = stageName;
+            e["dungeon_floor"] = floor;
+            e["augment_type"] = type.ToString();
+            e["remaining_hearts"] = remainingHearts;
+            e["max_hearts"] = maxHearts;
+            for (int i = 0; i < offeredTypes.Count && i < 3; i++)
+                e[$"offered_{i}"] = offeredTypes[i];
+            AnalyticsService.Instance.RecordEvent(e);
+        }
+        catch (Exception ex)
+        {
+            Debug.LogWarning($"Debugger: core_augment_chosen 전송 실패 — {ex.Message}");
+        }
+    }
+
+    // ==========================================
     // 플레이어 피격 · 사망
     // ==========================================
 
@@ -247,7 +278,6 @@ public class Debugger : MonoBehaviour
         if (logToDebug)
             Debug.Log($"[Debugger] player_hit | stage={stageName} floor={floor} boss={isBoss} pattern={patternName} hearts={remainingHearts}/{maxHearts}");
 
-        if (!sendEvents) return;
         try
         {
             var e = new CustomEvent("player_hit");
@@ -276,7 +306,6 @@ public class Debugger : MonoBehaviour
         if (logToDebug)
             Debug.Log($"[Debugger] player_death | stage={stageName} floor={floor} boss={isBoss} pattern={patternName} maxHearts={maxHearts}");
 
-        if (!sendEvents) return;
         try
         {
             var e = new CustomEvent("player_death");

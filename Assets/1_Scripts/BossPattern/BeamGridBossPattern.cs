@@ -43,18 +43,23 @@ public class BeamGridBossPattern : IBossPattern
         float halfArena = arenaLocal / 2f;
         float spacing = arenaLocal * gridSpacingRatio;
 
+        // 첫 빔만 SFX 재생, 이후 빔은 SuppressSfx()로 차지/발사/종료 SFX 모두 비활성화
+        // (모든 빔이 같은 사운드를 동시 재생하면 N배로 누적되어 채널을 잠식한다).
+        bool firstBeamSpawned = false;
+
         // --- 가로축 빔 생성 ---
         for (float y = -halfArena + (spacing / 2f); y < halfArena; y += spacing)
         {
             Vector3 localStart = new Vector3(-halfArena, y, 0);
-            SpawnGridBeam(root.transform, localStart, Quaternion.Euler(0, 0, 0), arenaLocal, ctx);
+            SpawnGridBeam(root.transform, localStart, Quaternion.Euler(0, 0, 0), arenaLocal, ctx, suppressSfx: firstBeamSpawned);
+            firstBeamSpawned = true;
         }
 
         // --- 세로축 빔 생성 ---
         for (float x = -halfArena + (spacing / 2f); x < halfArena; x += spacing)
         {
             Vector3 localStart = new Vector3(x, -halfArena, 0);
-            SpawnGridBeam(root.transform, localStart, Quaternion.Euler(0, 0, 90), arenaLocal, ctx);
+            SpawnGridBeam(root.transform, localStart, Quaternion.Euler(0, 0, 90), arenaLocal, ctx, suppressSfx: true);
         }
 
         yield return new WaitForSeconds(warnDuration + attackDuration + fadeOutDuration + 0.2f);
@@ -62,7 +67,7 @@ public class BeamGridBossPattern : IBossPattern
         if (root != null) Object.Destroy(root);
     }
 
-    private void SpawnGridBeam(Transform parent, Vector3 localPos, Quaternion localRot, float length, BossContext ctx)
+    private void SpawnGridBeam(Transform parent, Vector3 localPos, Quaternion localRot, float length, BossContext ctx, bool suppressSfx)
     {
         // worldPositionStays=false: 부모의 scale을 보정 없이 그대로 상속받게 한다.
         GameObject beamObj = Object.Instantiate(beamPrefab, parent, false);
@@ -73,6 +78,7 @@ public class BeamGridBossPattern : IBossPattern
         Beam beam = beamObj.GetComponent<Beam>();
         if (beam != null)
         {
+            if (suppressSfx) beam.SuppressSfx();
             beam.ApplySettings(
                 baseThickness, 1.0f, warnDuration, attackDuration,
                 0.05f, pulseAmplitude, 20f, fadeOutDuration

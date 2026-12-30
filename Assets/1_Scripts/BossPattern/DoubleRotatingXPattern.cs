@@ -25,7 +25,7 @@ public class DoubleRotatingXPattern : IBossPattern
         if (bulletPrefab == null) yield break;
 
         // 🌟 1단계 쪼개기 변수
-        CellData playerCellD0 = context.Grid.GetPlayerCurrentCell(context.Player);
+        CellData playerCellD0 = context.GetSubdivideTargetExcludingPlayerAndBoss();
         List<CellData> subCellsD1 = null;
 
         try
@@ -64,6 +64,8 @@ public class DoubleRotatingXPattern : IBossPattern
                 yield return new WaitForSeconds(fireRate);
                 elapsed += fireRate; 
             }
+
+            yield return new WaitForSeconds(2f);
         }
         finally
         {
@@ -77,6 +79,8 @@ public class DoubleRotatingXPattern : IBossPattern
 
     private void FireCross(MonoBehaviour boss, BossContext context, float baseAngle)
     {
+        // 4발이 한 프레임에 동시 발사되므로 같은 SFX 4번을 한꺼번에 재생하면 채널이 잠식된다.
+        // 첫 총알만 SFX를 재생하고 나머지 3발은 suppress한다.
         for (int i = 0; i < 4; i++)
         {
             float finalAngle = (i * 90f) + baseAngle;
@@ -88,7 +92,7 @@ public class DoubleRotatingXPattern : IBossPattern
             context.Track(bulletObj); // 🌟 총알 트래킹 등록
 
             BulletController bullet = bulletObj.GetComponent<BulletController>();
-            if (bullet != null) bullet.Initialize(direction, context.Grid);
+            if (bullet != null) bullet.Initialize(direction, context.Grid, playSfx: i == 0);
         }
     }
 }

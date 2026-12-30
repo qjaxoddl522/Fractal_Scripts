@@ -3,17 +3,20 @@ using UnityEngine;
 [RequireComponent(typeof(FractalScaler))]
 public class BulletController : MonoBehaviour
 {
+    public enum BulletOwner { Enemy, Boss }
+
     [SerializeField] private float baseSpeed = 15f;
+    [SerializeField] private BulletOwner bulletOwner = BulletOwner.Enemy;
 
     private FractalScaler fractalScaler;
     private GridManager gridManager;
-    private Vector2 moveDirection;
+    protected Vector2 moveDirection;
 
     private TrailRenderer trailRenderer;
     private float initialTrailWidth;
     private float initialMinVertexDistance;
 
-    public void Initialize(Vector2 direction, GridManager manager, float customSpeed = -1f)
+    public void Initialize(Vector2 direction, GridManager manager, float customSpeed = -1f, bool playSfx = true)
     {
         if (customSpeed >= 0f)
         {
@@ -25,6 +28,12 @@ public class BulletController : MonoBehaviour
         fractalScaler.Initialize(manager);
 
         moveDirection = direction.normalized;
+
+        if (playSfx && SoundManager.soundManager != null)
+        {
+            float volume = bulletOwner == BulletOwner.Boss ? 1f : 0.4f;
+            SoundManager.soundManager.PlaySFX(SoundManager.SFX.Bullet, volume);
+        }
 
         trailRenderer = GetComponent<TrailRenderer>();
         if (trailRenderer != null)
@@ -39,7 +48,7 @@ public class BulletController : MonoBehaviour
         }
     }
 
-    private void Update()
+    protected virtual void Update()
     {
         float actualSpeed = baseSpeed * fractalScaler.CurrentMultiplier;
         Vector2 nextPos = (Vector2)transform.position + moveDirection * (actualSpeed * Time.deltaTime);

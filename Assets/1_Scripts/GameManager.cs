@@ -36,7 +36,11 @@ public class GameManager : MonoBehaviour
 
     private bool isPaused = false;
     private bool isGameFinished = false;
+    private bool isCinematicLocked = false;
     private PlayerFractalHealth playerHealth;
+
+    /// <summary>보스 처치 연출 등 시네마틱 잠금 상태인지. 일시정지/조작 차단 판정에 사용된다.</summary>
+    public bool IsCinematicLocked => isCinematicLocked;
 
     private void Awake()
     {
@@ -91,6 +95,7 @@ public class GameManager : MonoBehaviour
     private void Update()
     {
         if (isGameFinished) return;
+        if (isCinematicLocked) return;
         if (SceneManager.GetActiveScene().name == "Title") return;
 
         // menuAction이 지정되지 않은 경우에만 키보드 Escape 를 폴백으로 사용.
@@ -104,6 +109,7 @@ public class GameManager : MonoBehaviour
     private void HandleMenuPerformed(InputAction.CallbackContext ctx)
     {
         if (isGameFinished) return;
+        if (isCinematicLocked) return;
         if (SceneManager.GetActiveScene().name == "Title") return;
         TogglePause();
     }
@@ -155,15 +161,38 @@ public class GameManager : MonoBehaviour
     public void TogglePause()
     {
         if (pausePanel == null) return;
+        // 보스 처치 연출 등 시네마틱 동안에는 일시정지 진입을 막아 timeScale이 꼬이지 않게 한다.
+        if (isCinematicLocked && !isPaused) return;
         isPaused = !isPaused;
         Time.timeScale = isPaused ? 0f : 1f;
         pausePanel.SetActive(isPaused);
+
+        // 일시정지 중에는 SFX 채널을 모두 멈춰서 빔 루프 등 진행 중인 효과음이 잘리도록 함.
+        if (SoundManager.soundManager != null)
+        {
+            if (isPaused) SoundManager.soundManager.PauseAllSFX();
+            else SoundManager.soundManager.ResumeAllSFX();
+        }
 
         // 일시정지 중에는 플레이어 조작 입력을 끊어 대시 차지 등이 섞여 들어오지 않게 함.
         if (playerInput != null) playerInput.enabled = !isPaused;
 
         if (isPaused) SelectUI(pauseFirstSelected != null ? pauseFirstSelected : FindFirstSelectable(pausePanel));
         else ClearUISelection();
+    }
+
+    /// <summary>
+    /// 보스 처치 연출 등의 시네마틱 동안 플레이어 입력과 일시정지 토글을 막는다.
+    /// timeScale은 호출 측이 직접 관리한다(이 메서드는 손대지 않음).
+    /// 시네마틱 시작 시 active=true, 끝날 때 false 로 호출.
+    /// </summary>
+    public void SetCinematicLock(bool active)
+    {
+        if (isCinematicLocked == active) return;
+        isCinematicLocked = active;
+
+        // 시네마틱 동안 이동/대시 입력을 끊어 화면 연출이 깨지지 않게 한다.
+        if (playerInput != null && !isPaused) playerInput.enabled = !active;
     }
 
     public void ResumeGame() => TogglePause();

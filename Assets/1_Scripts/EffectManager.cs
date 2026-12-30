@@ -102,4 +102,44 @@ public class EffectManager : MonoBehaviour
         }
         return Instance.Play(id, position, fractalMultiplier);
     }
+
+    /// <summary>
+    /// 이펙트를 지정한 부모 transform의 자식으로 스폰한다.
+    /// 부모 hierarchy의 lossyScale이 자식 파티클(Scaling Mode = Hierarchy)에 자동 반영되므로,
+    /// FractalEffect 내부에서 transform.localScale / startSpeed / gravity에 추가 multiplier를 곱하지 않는다(=1f 전달).
+    /// 부모가 FractalScaler 등으로 스케일링되는 엔티티(플레이어 등)에 붙는 이펙트에 사용.
+    /// </summary>
+    public FractalEffect PlayAsChild(EffectId id, Transform parent, Vector3 localPosition = default)
+    {
+        if (id == EffectId.None) return null;
+        if (parent == null)
+        {
+            Debug.LogWarning($"[EffectManager] PlayAsChild requires non-null parent (id={id}).");
+            return null;
+        }
+        if (lookup == null) BuildLookup();
+
+        if (!lookup.TryGetValue(id, out FractalEffect prefab) || prefab == null)
+        {
+            Debug.LogWarning($"[EffectManager] Effect not registered: {id}");
+            return null;
+        }
+
+        FractalEffect fx = Instantiate(prefab, parent);
+        fx.transform.localPosition = localPosition;
+        fx.transform.localRotation = Quaternion.identity;
+        fx.Play(1f);
+        return fx;
+    }
+
+    /// <summary>PlayAsChild의 static wrapper.</summary>
+    public static FractalEffect SpawnAsChild(EffectId id, Transform parent, Vector3 localPosition = default)
+    {
+        if (Instance == null)
+        {
+            Debug.LogWarning("[EffectManager] Instance is null — effect skipped.");
+            return null;
+        }
+        return Instance.PlayAsChild(id, parent, localPosition);
+    }
 }

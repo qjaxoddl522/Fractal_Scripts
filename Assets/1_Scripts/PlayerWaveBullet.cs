@@ -9,6 +9,9 @@ public class PlayerWaveBullet : MonoBehaviour
     [SerializeField] private float lifeTime = 3f;
     [SerializeField] private int damage = 1;
 
+    /// <summary>초기화/증감 후의 탄 데미지(타이틀 더미 등에서 피해량으로 사용)</summary>
+    public int DamageAmount => damage;
+
     // ==========================================
     // ?裕???곕젶(?醫듼봺 鈺곌퀗而? ?怨쀭뀱???袁る립 ??볦퍟????쇱젟
     // ==========================================

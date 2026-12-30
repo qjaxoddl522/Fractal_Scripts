@@ -218,10 +218,10 @@ public class LookChargePattern : IEnemyPattern
                 Vector2 hitPos = ownerPos + delta * hitT;
                 ReflectOffWall(ref currentDir, hitPos, bounceRect, fixedPadding);
                 float remaining = frameDist * (1f - hitT);
-                ctx.Owner.position = (Vector3)(hitPos + currentDir * remaining);
+                ctx.Owner.position = (Vector3)ClampInsidePaddedRect(
+                    hitPos + currentDir * remaining, bounceRect, fixedPadding);
                 currentSpeed *= bounceSpeedDecay;
                 
-                // 🌟 반사될 때 본체 방향도 진행 방향으로 즉시 꺾어줌 (선택 사항)
                 if (rotateBodyWhileCharging)
                 {
                     float reflectAngle = Mathf.Atan2(currentDir.y, currentDir.x) * Mathf.Rad2Deg;
@@ -230,7 +230,8 @@ public class LookChargePattern : IEnemyPattern
             }
             else
             {
-                ctx.Owner.position = (Vector3)(ownerPos + delta);
+                ctx.Owner.position = (Vector3)ClampInsidePaddedRect(
+                    ownerPos + delta, bounceRect, fixedPadding);
             }
 
             currentSpeed *= Mathf.Exp(-chargeDrag * dt);
@@ -238,7 +239,7 @@ public class LookChargePattern : IEnemyPattern
             if (ctx.Player != null)
             {
                 float hitRadius = fixedPadding + fixedMultiplier * 0.1f;
-                if (Vector2.Distance(ctx.Owner.position, ctx.Player.position) < hitRadius)
+                if (SegmentIntersectsCircle(ownerPos, ctx.Owner.position, ctx.Player.position, hitRadius))
                 {
                     PlayerFractalHealth health = ctx.Player.GetComponent<PlayerFractalHealth>();
                     if (health != null) health.TakeDamage(contactDamage);
@@ -249,7 +250,6 @@ public class LookChargePattern : IEnemyPattern
             yield return null;
         }
 
-        // 모든 돌진이 끝난 후 원래 조준 시스템으로 복구
         RestoreAim(aimComp);
     }
 
@@ -305,7 +305,7 @@ public class LookChargePattern : IEnemyPattern
                 bounces++;
 
                 float postDist = stepDist * (1f - hitT);
-                pos = hitPos + simDir * postDist;
+                pos = ClampInsidePaddedRect(hitPos + simDir * postDist, bounceRect, padding);
                 totalDist += postDist;
 
                 if (count < maxSamples)
@@ -317,7 +317,7 @@ public class LookChargePattern : IEnemyPattern
             }
             else
             {
-                pos += delta;
+                pos = ClampInsidePaddedRect(pos + delta, bounceRect, padding);
                 totalDist += stepDist;
 
                 positions[count] = (Vector3)pos;
@@ -422,6 +422,24 @@ public class LookChargePattern : IEnemyPattern
             dir.y = -dir.y;
 
         dir.Normalize();
+    }
+
+    private static Vector2 ClampInsidePaddedRect(Vector2 pos, Rect rect, float padding)
+    {
+        pos.x = Mathf.Clamp(pos.x, rect.xMin + padding, rect.xMax - padding);
+        pos.y = Mathf.Clamp(pos.y, rect.yMin + padding, rect.yMax - padding);
+        return pos;
+    }
+
+    private static bool SegmentIntersectsCircle(Vector2 segStart, Vector2 segEnd, Vector2 center, float radius)
+    {
+        Vector2 ab = segEnd - segStart;
+        float abLenSq = Vector2.Dot(ab, ab);
+        if (abLenSq < 0.0001f)
+            return Vector2.Distance(segStart, center) < radius;
+        float t = Mathf.Clamp01(Vector2.Dot(center - segStart, ab) / abLenSq);
+        Vector2 closest = segStart + t * ab;
+        return Vector2.Distance(closest, center) < radius;
     }
 
     private static void DestroyObj(GameObject obj)

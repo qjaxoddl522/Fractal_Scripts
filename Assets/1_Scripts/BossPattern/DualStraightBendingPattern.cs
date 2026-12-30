@@ -24,7 +24,7 @@ public class DualStraightBendingPattern : IBossPattern
         if (bendingBulletPrefab == null) yield break;
 
         // 🌟 1단계 쪼개기 변수
-        CellData playerCellD0 = ctx.Grid.GetPlayerCurrentCell(ctx.Player);
+        CellData playerCellD0 = ctx.GetSubdivideTargetExcludingPlayerAndBoss();
         List<CellData> subCellsD1 = null;
 
         try

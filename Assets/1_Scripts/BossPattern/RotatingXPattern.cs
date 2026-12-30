@@ -21,7 +21,7 @@ public class RotatingXPattern : IBossPattern
         if (bulletPrefab == null) yield break;
 
         // 🌟 1단계 쪼개기 변수
-        CellData playerCellD0 = context.Grid.GetPlayerCurrentCell(context.Player);
+        CellData playerCellD0 = context.GetSubdivideTargetExcludingPlayerAndBoss();
         List<CellData> subCellsD1 = null;
 
         try

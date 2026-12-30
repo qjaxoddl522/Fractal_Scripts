@@ -19,6 +19,7 @@ public class ChargeBullet : MonoBehaviour
     private FractalScaler fractalScaler;
     private GridManager gridManager;
     private Transform player;
+    private RunOrchestrator orchestrator;
     private bool initialized;
 
     private Vector2 moveDirection;
@@ -48,6 +49,7 @@ public class ChargeBullet : MonoBehaviour
 
         fractalScaler = GetComponent<FractalScaler>();
         fractalScaler.Initialize(manager);
+        orchestrator = Object.FindFirstObjectByType<RunOrchestrator>();
 
         if (customDriftSpeed >= 0f) driftSpeed = customDriftSpeed;
         if (customChargeSpeed >= 0f) chargeSpeed = customChargeSpeed;
@@ -103,9 +105,28 @@ public class ChargeBullet : MonoBehaviour
             }
 
             float actualDrift = currentDriftSpeed * fractalScaler.CurrentMultiplier;
-            Vector2 nextPos = (Vector2)transform.position + moveDirection * (actualDrift * Time.deltaTime);
+            Vector2 pos = transform.position;
+            Vector2 delta = moveDirection * (actualDrift * Time.deltaTime);
 
-            if (!gridManager.MapBounds.Contains(nextPos))
+            Rect bounds = gridManager.MapBounds;
+            if (orchestrator != null && orchestrator.IsCombatArenaLocked)
+            {
+                Rect arena = orchestrator.CurrentArenaWorldRect;
+                float padding = fractalScaler.CurrentMultiplier * 0.4f;
+                float hitT = RaycastPaddedRect(pos, delta, arena, padding);
+                if (hitT < 1f)
+                {
+                    Vector2 hitPos = pos + delta * hitT;
+                    ReflectOffWall(ref moveDirection, hitPos, arena, padding);
+                    float remaining = delta.magnitude * (1f - hitT);
+                    pos = ClampInsidePaddedRect(hitPos + moveDirection * remaining, arena, padding);
+                    transform.position = pos;
+                    return;
+                }
+            }
+
+            Vector2 nextPos = pos + delta;
+            if (!bounds.Contains(nextPos))
             {
                 Destroy(gameObject);
                 return;
@@ -133,6 +154,42 @@ public class ChargeBullet : MonoBehaviour
             trailRenderer.widthMultiplier = initialTrailWidth * mult;
             trailRenderer.minVertexDistance = initialMinVertexDistance * mult;
         }
+    }
+
+    private static float RaycastPaddedRect(Vector2 pos, Vector2 delta, Rect rect, float padding)
+    {
+        float t = 1f;
+        float xMin = rect.xMin + padding;
+        float xMax = rect.xMax - padding;
+        float yMin = rect.yMin + padding;
+        float yMax = rect.yMax - padding;
+
+        if (delta.x > 0.0001f)      { float tx = (xMax - pos.x) / delta.x; if (tx > 0f && tx < t) t = tx; }
+        else if (delta.x < -0.0001f){ float tx = (xMin - pos.x) / delta.x; if (tx > 0f && tx < t) t = tx; }
+        if (delta.y > 0.0001f)      { float ty = (yMax - pos.y) / delta.y; if (ty > 0f && ty < t) t = ty; }
+        else if (delta.y < -0.0001f){ float ty = (yMin - pos.y) / delta.y; if (ty > 0f && ty < t) t = ty; }
+
+        return t;
+    }
+
+    private static void ReflectOffWall(ref Vector2 dir, Vector2 hitPos, Rect rect, float padding)
+    {
+        float xMin = rect.xMin + padding;
+        float xMax = rect.xMax - padding;
+        float yMin = rect.yMin + padding;
+        float yMax = rect.yMax - padding;
+
+        const float eps = 0.01f;
+        if (hitPos.x <= xMin + eps || hitPos.x >= xMax - eps) dir.x = -dir.x;
+        if (hitPos.y <= yMin + eps || hitPos.y >= yMax - eps) dir.y = -dir.y;
+        dir.Normalize();
+    }
+
+    private static Vector2 ClampInsidePaddedRect(Vector2 pos, Rect rect, float padding)
+    {
+        pos.x = Mathf.Clamp(pos.x, rect.xMin + padding, rect.xMax - padding);
+        pos.y = Mathf.Clamp(pos.y, rect.yMin + padding, rect.yMax - padding);
+        return pos;
     }
 
     private void OnTriggerStay2D(Collider2D collision)

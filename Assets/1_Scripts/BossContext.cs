@@ -26,6 +26,35 @@ public class BossContext
         if (obj != null) TrackedSpawns.Add(obj);
     }
 
+    /// <summary>
+    /// 패턴이 분할(프랙탈) 대상으로 삼을 셀을 선택. 플레이어가 서있는 셀과 보스가 서있는 셀을
+    /// 후보에서 제외하고, 플레이어 셀과 같은 깊이/같은 부모 영역의 형제 셀 중 랜덤 반환.
+    /// 후보가 없으면 null. 호출부는 null 가드 후 SubdivideTracked로 넘기면 된다.
+    /// </summary>
+    public CellData GetSubdivideTargetExcludingPlayerAndBoss()
+    {
+        if (Grid == null || Player == null) return null;
+
+        CellData playerCell = Grid.GetPlayerCurrentCell(Player);
+        if (playerCell == null) return null;
+
+        CellData bossCell = Boss != null ? Grid.GetPlayerCurrentCell(Boss) : null;
+
+        List<CellData> candidates = new List<CellData>();
+        foreach (var cell in Grid.AllCells)
+        {
+            if (cell == null) continue;
+            if (cell == playerCell) continue;
+            if (bossCell != null && cell == bossCell) continue;
+            if (cell.Depth != playerCell.Depth) continue;
+            if (cell.ParentBounds != playerCell.ParentBounds) continue;
+            candidates.Add(cell);
+        }
+
+        if (candidates.Count == 0) return null;
+        return candidates[UnityEngine.Random.Range(0, candidates.Count)];
+    }
+
     public List<CellData> SubdivideTracked(CellData parent)
     {
         if (Grid == null || parent == null) return null;
@@ -91,7 +120,18 @@ public class BossContext
     {
         foreach (var obj in TrackedSpawns)
         {
-            if (obj != null) Object.Destroy(obj);
+            if (obj == null) continue;
+
+            // 빔은 SoundManager 공유 채널에서 루프 사운드를 재생하므로, 단순 Destroy로는
+            // OnDestroy 시점까지 한 프레임 사운드가 새어 나간다. Abort로 동기 정지.
+            Beam beam = obj.GetComponent<Beam>();
+            if (beam != null)
+            {
+                beam.Abort();
+                continue;
+            }
+
+            Object.Destroy(obj);
         }
         TrackedSpawns.Clear();
 

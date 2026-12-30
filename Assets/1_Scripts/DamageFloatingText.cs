@@ -65,6 +65,28 @@ public class DamageFloatingText : MonoBehaviour
         Initialize(damage, gridManager, -1f);
     }
 
+    /// <summary>플레이어가 서 있는 깊이에 따른 <see cref="FractalScaler.CurrentMultiplier"/>. 없으면 false.</summary>
+    public static bool TryGetPlayerFractalMultiplier(out float multiplier)
+    {
+        multiplier = 1f;
+        PlayerController player = Object.FindFirstObjectByType<PlayerController>();
+        if (player == null) return false;
+        FractalScaler fs = player.GetComponent<FractalScaler>();
+        if (fs == null) return false;
+        multiplier = fs.CurrentMultiplier;
+        return multiplier > 0f;
+    }
+
+    /// <summary>데미지 텍스트의 튀는 거리·최종 스케일에 쓰는 값. <b>플레이어 Fractal(depth) 배율이 있으면 그걸</b> 쓰고, 없으면 ownerFallback, 그다음 1.</summary>
+    public static float GetDamageTextDisplayScale(float ownerFallback = -1f)
+    {
+        if (TryGetPlayerFractalMultiplier(out float p) && p > 0f)
+            return p;
+        if (ownerFallback > 0f)
+            return ownerFallback;
+        return 1f;
+    }
+
     public void Initialize(int damage, GridManager gridManager, float ownerMultiplier)
     {
         textMesh.text = damage.ToString();
@@ -78,6 +100,7 @@ public class DamageFloatingText : MonoBehaviour
 
         fractalScaler.Initialize(gridManager);
 
+        // size/velocity: 호출부가 GetDamageTextDisplayScale(.)으로 플레이어 depth(Fractal) 우선 스케일을 넣음
         fixedMultiplier = ownerMultiplier > 0f ? ownerMultiplier : fractalScaler.CurrentMultiplier;
 
         // ==========================================

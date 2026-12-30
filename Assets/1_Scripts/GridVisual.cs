@@ -7,11 +7,8 @@ public class GridVisual : MonoBehaviour
     [SerializeField] private float lineWidth = 0.01f;
     [SerializeField] private Color lineColor = Color.black;
     [SerializeField] private int sortingOrder = 1;
-    [Tooltip("바깥(Exit) 공격 가능 벽 색상 — 상위 차원으로 나가는 테두리")]
-    [SerializeField] private Color highlightColor = new Color(1f, 0.5f, 0f); // 기본 오렌지색
-
-    [Tooltip("안쪽(Enter) 공격 가능 벽 색상 — 1단계 안쪽 프랙탈의 테두리. 현재는 Exit과 같은 값으로 두되, 필요 시 분화 가능")]
-    [SerializeField] private Color enterHighlightColor = new Color(1f, 0.5f, 0f);
+    [Tooltip("대시 공격으로 부술 수 있는 벽 색상 (Enter/Exit 공통)")]
+    [SerializeField] private Color highlightColor = new Color(1f, 0.5f, 0f);
 
     [SerializeField] private Color bossBoundaryColor = Color.red;
     
@@ -50,10 +47,9 @@ public class GridVisual : MonoBehaviour
     public float DepthBrightenStep => depthBrightenStep;
     public float ColorLerpSpeed => colorLerpSpeed;
     
-    // 하위 호환용 별칭. 신규 호출부는 ExitHighlightColor / EnterHighlightColor를 사용할 것.
     public Color HighlightColor => highlightColor;
     public Color ExitHighlightColor => highlightColor;
-    public Color EnterHighlightColor => enterHighlightColor;
+    public Color EnterHighlightColor => highlightColor;
 
     [Tooltip("비워두면 코드가 자동으로 Sprites/Default 재질을 생성합니다.")]
     [SerializeField] private Material outlineMaterial;

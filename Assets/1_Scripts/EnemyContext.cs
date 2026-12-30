@@ -33,7 +33,18 @@ public class EnemyContext
 
         foreach (var obj in TrackedSpawns)
         {
-            if (obj != null) Object.Destroy(obj);
+            if (obj == null) continue;
+
+            // 빔은 SoundManager 공유 채널에서 루프 사운드를 재생하므로, 단순 Destroy로는
+            // 다음 프레임의 OnDestroy까지 한 프레임 사운드가 새어 나간다. Abort로 동기 정지.
+            Beam beam = obj.GetComponent<Beam>();
+            if (beam != null)
+            {
+                beam.Abort();
+                continue;
+            }
+
+            Object.Destroy(obj);
         }
         TrackedSpawns.Clear();
     }

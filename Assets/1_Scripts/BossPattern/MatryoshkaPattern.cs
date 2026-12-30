@@ -29,13 +29,13 @@ public class MatryoshkaPattern : IBossPattern
     {
         Debug.Log("패턴 시전: 마트료시카 (다중 차원 붕괴)");
 
-        CellData playerCellD0 = ctx.Grid.GetPlayerCurrentCell(ctx.Player);
+        CellData playerCellD0 = ctx.GetSubdivideTargetExcludingPlayerAndBoss();
         if (playerCellD0 == null) yield break;
 
         List<CellData> subCellsD1 = ctx.SubdivideTracked(playerCellD0);
         yield return new WaitForSeconds(0.2f);
 
-        CellData playerCellD1 = ctx.Grid.GetPlayerCurrentCell(ctx.Player);
+        CellData playerCellD1 = ctx.GetSubdivideTargetExcludingPlayerAndBoss();
         List<CellData> subCellsD2 = null;
 
         if (playerCellD1 != null)

@@ -71,6 +71,9 @@ public class RunOrchestrator : MonoBehaviour
         set => overrideChoiceCount = value;
     }
 
+    /// <summary>보스 처치 후 생성할 선택용 프랙탈 수. 1이면 기존처럼 단일, 2 이상이면 복수 선택지.</summary>
+    public int PostBossChoiceCount { get; set; } = 1;
+
     /// <summary>activeStage가 null이고 runFlow도 없을 때 사용하는 기본 보스 층.</summary>
     private const int DefaultBossDungeonFloor = 3;
 
@@ -96,11 +99,14 @@ public class RunOrchestrator : MonoBehaviour
     /// <summary>잡몹 웨이브(보스가 아닌 전투)가 전멸한 순간 방출. 보스 클리어에는 방출되지 않습니다.</summary>
     public event System.Action OnMobWaveCleared;
 
-    /// <summary>보스 처치 직후, 대시 전용 진입 구역(새 프랙탈)이 현재 아레나에 생겼을 때 방출. (rect)</summary>
-    public event System.Action<Rect> OnPostBossFractalPresented;
+    /// <summary>보스가 처치된 순간 방출. (포스트 보스 프랙탈 진입/증강 선택 이전 시점)</summary>
+    public event System.Action OnBossDefeated;
 
-    /// <summary>보스 처치 후 새 프랙탈에 대시로 진입이 확정된 순간 방출. (rect)</summary>
-    public event System.Action<Rect> OnPostBossFractalEntered;
+    /// <summary>보스 처치 직후, 대시 전용 진입 구역(새 프랙탈)이 현재 아레나에 생겼을 때 방출. 복수 선택지를 지원합니다.</summary>
+    public event System.Action<IReadOnlyList<Rect>> OnPostBossFractalPresented;
+
+    /// <summary>보스 처치 후 새 프랙탈에 대시로 진입이 확정된 순간 방출. (rect, chosenIndex)</summary>
+    public event System.Action<Rect, int> OnPostBossFractalEntered;
 
     private HostileRegistry hostileRegistry;
     private Transform hostileRoot;
@@ -164,9 +170,10 @@ public class RunOrchestrator : MonoBehaviour
     /// <summary>현재 전투/보스가 일어나는 프랙탈 구역(월드 Rect). 보스 시 Depth3 타일이 채우는 바깥 경계와 동일합니다.</summary>
     public Rect CurrentArenaWorldRect => currentArenaRect;
 
-    /// <summary>선택 프랙탈이 제시된 직후 쿨다운이 남아 있으면 true.</summary>
+    /// <summary>선택 프랙탈이 제시된 직후 쿨다운이 남아 있으면 true. 일반 증강과 핵심 증강 모두 적용.</summary>
     public bool IsChoiceCooldownActive =>
-        phase == Phase.WaitFractalChoice && Time.unscaledTime - choicePresentedTime < choiceEntryDelay;
+        (phase == Phase.WaitFractalChoice || phase == Phase.WaitPostBossFractalDash)
+        && Time.unscaledTime - choicePresentedTime < choiceEntryDelay;
 
     /// <summary>현재 제시 중인 선택 프랙탈 Rect 목록.</summary>
     public IReadOnlyList<Rect> ChoiceRects => choiceRects;
@@ -240,10 +247,20 @@ public class RunOrchestrator : MonoBehaviour
 
         if (phase == Phase.WaitPostBossFractalDash)
         {
-            if (isDashingNow
-                && FractalChoiceEntryGate.TryGetEnteredChoiceRect(worldPosition, choiceRects, out _))
+            // 일반 증강과 동일하게 N초 진입 쿨다운. 보스 처치 직후 들고 있던 입력으로 실수로
+            // 핵심 증강이 즉시 선택되는 것을 방지.
+            bool postBossCooldownActive = Time.unscaledTime - choicePresentedTime < choiceEntryDelay;
+            if (postBossCooldownActive)
             {
-                ConfirmPostBossFractalDashEntry();
+                if (!isDashingNow)
+                    worldPosition = FractalChoiceEntryGate.PushOutsideBlockingRects(worldPosition, choiceRects, edgePad);
+                return;
+            }
+
+            if (isDashingNow
+                && FractalChoiceEntryGate.TryGetEnteredChoiceRect(worldPosition, choiceRects, out int postBossIndex))
+            {
+                ConfirmPostBossFractalDashEntry(postBossIndex);
                 return;
             }
 
@@ -670,6 +687,9 @@ public class RunOrchestrator : MonoBehaviour
             bool openedDashGate = SpawnOneFractalInCurrentArenaAfterBoss();
             lastWaveWasBoss = false;
             phase = openedDashGate ? Phase.WaitPostBossFractalDash : Phase.BossVictoryPresentation;
+            if (openedDashGate)
+                choicePresentedTime = Time.unscaledTime;
+            OnBossDefeated?.Invoke();
             onBossDefeatedBeforeNextRun?.Invoke();
             return;
         }
@@ -777,7 +797,57 @@ public class RunOrchestrator : MonoBehaviour
             if (!picked.Contains(fallback[i]))
                 picked.Add(fallback[i]);
 
+        // 플레이어가 갇히지 않도록: 플레이어 셀과 카디널 인접한 후보 중 최소 1칸은 비워둔다.
+        EnsurePlayerHasOpenAdjacent(candidates, picked);
+
         return picked.Count >= 2;
+    }
+
+    // 플레이어 셀의 4방향 인접 셀이 모두 picked에 들어가 있으면, 그 중 하나를
+    // 인접하지 않은 다른 후보(아직 비-pick)와 교체해 빠져나갈 길을 보장한다.
+    private void EnsurePlayerHasOpenAdjacent(List<CellData> candidates, List<CellData> picked)
+    {
+        if (gridManager == null || playerTransform == null) return;
+        if (picked == null || picked.Count == 0) return;
+
+        CellData playerCell = gridManager.GetCellAtPosition(playerTransform.position);
+        if (playerCell == null) return;
+
+        // 후보 중 플레이어 셀과 카디널 인접한 셀들 수집
+        List<CellData> playerNeighbors = new List<CellData>();
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            if (FractalChoiceEntryGate.AreAxisAlignedRectsCardinallyAdjacent(
+                    playerCell.Bounds, candidates[i].Bounds))
+                playerNeighbors.Add(candidates[i]);
+        }
+        if (playerNeighbors.Count == 0) return;
+
+        // picked 안의 인접 셀 개수 카운트
+        int pickedNeighborCount = 0;
+        int swapTargetIndex = -1;
+        for (int i = 0; i < picked.Count; i++)
+        {
+            if (playerNeighbors.Contains(picked[i]))
+            {
+                pickedNeighborCount++;
+                swapTargetIndex = i; // 마지막 인접 pick을 교체 대상으로
+            }
+        }
+
+        // 인접 셀이 전부 picked → 빠져나갈 길 없음. 1칸 교체 시도.
+        if (pickedNeighborCount < playerNeighbors.Count) return;
+        if (swapTargetIndex < 0) return;
+
+        for (int i = 0; i < candidates.Count; i++)
+        {
+            CellData c = candidates[i];
+            if (picked.Contains(c)) continue;
+            if (playerNeighbors.Contains(c)) continue;
+            picked[swapTargetIndex] = c;
+            return;
+        }
+        // 교체 가능한 비-인접 후보가 없으면 그대로 둔다(상황 자체가 아주 좁은 아레나).
     }
 
     private static CellData SnapshotCell(CellData c)
@@ -819,8 +889,9 @@ public class RunOrchestrator : MonoBehaviour
     }
 
     /// <summary>
-    /// 보스가 제거된 직후, 현재 아레나의 <b>중앙 셀</b>에 3×3만 추가하고,
-    /// 그 셀 경계를 <see cref="choiceRects"/>에 설정해 대시 전용 진입 게이트로 씁니다.
+    /// 보스가 제거된 직후, <see cref="PostBossChoiceCount"/>개의 프랙탈을 아레나에 생성하고
+    /// <see cref="choiceRects"/>에 설정해 대시 전용 진입 게이트로 씁니다.
+    /// 1개면 중앙 셀, 2개 이상이면 분산 배치합니다.
     /// </summary>
     /// <returns>대시 게이트를 쓸 수 있게 성공했으면 true.</returns>
     private bool SpawnOneFractalInCurrentArenaAfterBoss()
@@ -830,27 +901,57 @@ public class RunOrchestrator : MonoBehaviour
         if (currentArenaRect.width <= 0f || currentArenaRect.height <= 0f)
             return false;
 
-        CellData seed = gridManager.GetCellAtPosition(currentArenaRect.center);
-        if (seed == null)
-        {
-            Debug.LogWarning("RunOrchestrator: 보스 처치 후 중앙 셀을 찾지 못했습니다.");
-            return false;
-        }
-
         choiceRects.Clear();
         choiceBranches.Clear();
 
-        List<CellData> created = gridManager.BuildFractal3x3Only(seed);
-        if (created == null)
+        int desired = Mathf.Max(1, PostBossChoiceCount);
+
+        if (desired == 1)
         {
-            Debug.LogWarning("RunOrchestrator: 보스 처치 후 프랙탈 생성에 실패했습니다.");
-            return false;
+            CellData seed = gridManager.GetCellAtPosition(currentArenaRect.center);
+            if (seed == null)
+            {
+                Debug.LogWarning("RunOrchestrator: 보스 처치 후 중앙 셀을 찾지 못했습니다.");
+                return false;
+            }
+
+            List<CellData> created = gridManager.BuildFractal3x3Only(seed);
+            if (created == null)
+            {
+                Debug.LogWarning("RunOrchestrator: 보스 처치 후 프랙탈 생성에 실패했습니다.");
+                return false;
+            }
+
+            choiceRects.Add(seed.Bounds);
+        }
+        else
+        {
+            Vector2 excludeCenter = currentArenaRect.center;
+            if (!TryPickNCellsInRect(currentArenaRect, desired, Vector2.positiveInfinity, excludeCenter, out List<CellData> picked))
+            {
+                Debug.LogWarning($"RunOrchestrator: 보스 처치 후 프랙탈 {desired}개 셀 선택 실패.");
+                return false;
+            }
+
+            for (int i = 0; i < picked.Count; i++)
+            {
+                PendingFractal3x3 branch = default;
+                branch.ParentRestore = SnapshotCell(picked[i]);
+                branch.SubCells = gridManager.BuildFractal3x3Only(picked[i]);
+                if (branch.SubCells == null) continue;
+                choiceRects.Add(picked[i].Bounds);
+                choiceBranches.Add(branch);
+            }
+
+            if (choiceRects.Count == 0)
+            {
+                Debug.LogWarning("RunOrchestrator: 보스 처치 후 프랙탈 생성에 실패했습니다.");
+                return false;
+            }
         }
 
-        choiceRects.Add(seed.Bounds);
-
-        Debug.Log("보스 처치: 아레나 중앙 칸에 새 프랙탈(3×3) 1개 + 대시 진입 구역 설정.");
-        OnPostBossFractalPresented?.Invoke(choiceRects[0]);
+        Debug.Log($"보스 처치: 아레나에 새 프랙탈(3×3) {choiceRects.Count}개 + 대시 진입 구역 설정.");
+        OnPostBossFractalPresented?.Invoke(choiceRects);
         return true;
     }
 
@@ -864,7 +965,7 @@ public class RunOrchestrator : MonoBehaviour
 
     private Coroutine postBossGlideCo;
 
-    private void ConfirmPostBossFractalDashEntry()
+    private void ConfirmPostBossFractalDashEntry(int chosenIndex)
     {
         PlayerController pc = null;
         if (playerTransform != null)
@@ -873,15 +974,18 @@ public class RunOrchestrator : MonoBehaviour
         if (pc != null)
         {
             GridVisual gv = gridManager.GetComponent<GridVisual>();
-            // 보스 후 보상 프랙탈은 테두리 색과 동일한 밝은 노랑 파편으로 진입 연출.
             Color choiceColor = gv != null ? gv.PostBossRewardHighlightColor : Color.yellow;
             pc.TriggerChoiceEntryShatter(choiceColor);
         }
 
-        PostBossDashEnteredRect = choiceRects.Count > 0 ? choiceRects[0] : default;
+        Rect enteredRect = (chosenIndex >= 0 && chosenIndex < choiceRects.Count)
+            ? choiceRects[chosenIndex]
+            : (choiceRects.Count > 0 ? choiceRects[0] : default);
+
+        PostBossDashEnteredRect = enteredRect;
         phase = Phase.BossVictoryPresentation;
 
-        OnPostBossFractalEntered?.Invoke(PostBossDashEnteredRect);
+        OnPostBossFractalEntered?.Invoke(enteredRect, chosenIndex);
 
         if (postBossGlideCo != null)
             StopCoroutine(postBossGlideCo);

@@ -27,7 +27,7 @@ public class BendingPattern : IBossPattern
         if (bendingBulletPrefab == null) yield break;
 
         // 🌟 1단계 쪼개기용 변수만 준비
-        CellData playerCellD0 = ctx.Grid.GetPlayerCurrentCell(ctx.Player);
+        CellData playerCellD0 = ctx.GetSubdivideTargetExcludingPlayerAndBoss();
         List<CellData> subCellsD1 = null;
 
         try

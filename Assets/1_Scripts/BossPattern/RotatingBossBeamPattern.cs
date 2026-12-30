@@ -18,11 +18,12 @@ public class RotatingBossBeamPattern : IBossPattern
     [Tooltip("빔이 발사된 후 제자리에서 유지되는 시간 (초)")]
     [SerializeField] private float stillDuration = 1.0f;
 
-    [Tooltip("제자리 대기 후 회전할 총 각도 (양수: 반시계, 음수: 시계, 360=한바퀴)")]
-    [SerializeField] private float totalRotationAngle = 90f;
+    // 🌟 가속 회전을 위한 설정으로 변경됨!
+    [Tooltip("최종적으로 도달할 최대 회전 속도 (도/초)")]
+    [SerializeField] private float maxRotationSpeed = 180f;
 
-    [Tooltip("회전이 완료되는 데 걸리는 시간 (초)")]
-    [SerializeField] private float rotateDuration = 1.0f;
+    [Tooltip("회전 가속도 (수치가 클수록 목표 속도에 빨리 도달함)")]
+    [SerializeField] private float acceleration = 90f;
 
     [Header("Burst Settings")]
     [SerializeField] private int burstCount = 1;
@@ -64,9 +65,10 @@ public class RotatingBossBeamPattern : IBossPattern
 
         try
         {
+            // 보스 기믹: 플레이어 발밑 쪼개기
             if (subdividePlayerGrid && context.Player != null)
             {
-                targetCell = context.Grid.GetPlayerCurrentCell(context.Player);
+                targetCell = context.GetSubdivideTargetExcludingPlayerAndBoss();
                 if (targetCell != null)
                 {
                     subCells = context.SubdivideTracked(targetCell);
@@ -76,6 +78,7 @@ public class RotatingBossBeamPattern : IBossPattern
 
             for (int i = 0; i < burstCount; i++)
             {
+                // 2. 초기 조준 및 빔 생성
                 float baseAngle = fixedAngle;
                 if (aimMode == AimMode.AimAtPlayer && context.Player != null)
                 {
@@ -99,7 +102,7 @@ public class RotatingBossBeamPattern : IBossPattern
                     if (beam != null)
                     {
                         if (overridePrefabTuning)
-                            beam.ApplySettings(thickness, edgeCircleScaleMultiplier, warnDuration, 
+                            beam.ApplySettings(thickness, edgeCircleScaleMultiplier, warnDuration,
                                 attackDuration, launchDuration, pulseAmplitude, pulseFrequency, fadeOutDuration);
                         beam.Initialize(beamLength);
                     }
@@ -108,35 +111,29 @@ public class RotatingBossBeamPattern : IBossPattern
                 // 🌟 3. 제자리 발사 단계
                 yield return new WaitForSeconds(stillDuration);
 
-                // 🌟 4. 회전 단계 (수정됨: 각도를 직접 더해서 무조건 돌게 만듦)
-                if (rotateDuration > 0)
-                {
-                    float rotElapsed = 0f;
-                    
-                    // Z축 각도를 빼와서, 정직하게 totalRotationAngle 만큼 더해줍니다.
-                    float startZ = runner.transform.eulerAngles.z;
-                    float targetZ = startZ + totalRotationAngle;
+                // 🌟 4. 점진적 가속 회전 단계 🌟
+                float totalBeamLife = warnDuration + attackDuration + fadeOutDuration;
+                float elapsed = 0f;
+                float currentSpeed = 0f; // 초기 속도는 0부터 시작
 
-                    while (rotElapsed < rotateDuration)
-                    {
-                        rotElapsed += Time.deltaTime;
-                        float currentZ = Mathf.Lerp(startZ, targetZ, rotElapsed / rotateDuration);
-                        runner.transform.rotation = Quaternion.Euler(0, 0, currentZ);
-                        yield return null;
-                    }
-                    runner.transform.rotation = Quaternion.Euler(0, 0, targetZ);
+                while (elapsed < totalBeamLife)
+                {
+                    // 속도를 서서히 가속시킵니다 (최대 maxRotationSpeed 까지)
+                    currentSpeed = Mathf.MoveTowards(currentSpeed, maxRotationSpeed, acceleration * Time.deltaTime);
+
+                    // 계산된 현재 속도로 보스를 회전시킵니다.
+                    runner.transform.Rotate(0, 0, currentSpeed * Time.deltaTime);
+                    
+                    elapsed += Time.deltaTime;
+                    yield return null;
                 }
 
-                // 빔의 남은 수명이 있다면 대기
-                float totalBeamLife = warnDuration + attackDuration + fadeOutDuration;
-                float usedTime = stillDuration + rotateDuration;
-                if (totalBeamLife > usedTime) yield return new WaitForSeconds(totalBeamLife - usedTime);
-
                 // Burst 간 딜레이
-                if (fireRate > totalBeamLife) yield return new WaitForSeconds(fireRate - totalBeamLife);
+                float usedTime = stillDuration + totalBeamLife;
+                if (fireRate > usedTime) yield return new WaitForSeconds(fireRate - usedTime);
             }
 
-            // 🌟 5. 부드러운 복구 단계 (Reset) - 제자리로 돌아올 때는 최단거리(Slerp)가 맞으므로 유지
+            // 🌟 5. 부드러운 복구 단계 (Reset)
             if (resetDuration > 0f)
             {
                 float resetElapsed = 0f;

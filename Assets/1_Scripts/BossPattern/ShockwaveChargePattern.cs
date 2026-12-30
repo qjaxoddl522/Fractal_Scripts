@@ -59,6 +59,12 @@ public class ShockwaveChargePattern : IBossPattern
     [Header("Damage")]
     [SerializeField] private int contactDamage = 1;
 
+    [Header("Sound")]
+    [Tooltip("돌진 시작 시 재생할 SFX")]
+    [SerializeField] private SoundManager.SFX chargeSfx = SoundManager.SFX.BossShockwaveCharge;
+    [Tooltip("충격파 발생 시 재생할 SFX")]
+    [SerializeField] private SoundManager.SFX shockwaveSfx = SoundManager.SFX.BossShockwave;
+
     [Header("Flow")]
     [SerializeField] private float postPatternKeepTime = 3.0f;
     [SerializeField] private bool isBlocking = true;
@@ -260,6 +266,7 @@ public class ShockwaveChargePattern : IBossPattern
             yield break;
         }
 
+        SoundManager.soundManager?.PlaySFX(chargeSfx);
         if (bossCtrl != null) bossCtrl.SetContactDamage(true);
 
         float chargeTimer = 0f;
@@ -290,8 +297,8 @@ public class ShockwaveChargePattern : IBossPattern
                 hitPosition = bossPos + delta * cellHitT;
                 ctx.Boss.position = (Vector3)hitPosition;
 
-                CellData hitCell = ctx.Grid.GetCellAtPosition(hitPosition);
-                hitDepth = hitCell != null ? hitCell.Depth : baseDepth;
+                hitDepth = fractal != null && fractal.CurrentCell != null
+                    ? fractal.CurrentCell.Depth : baseDepth;
 
                 hitWall = true;
             }
@@ -332,6 +339,8 @@ public class ShockwaveChargePattern : IBossPattern
         // ==========================================
         if (hitWall && shockwavePrefab != null && ctx.Boss != null)
         {
+            SoundManager.soundManager?.PlaySFX(shockwaveSfx);
+
             int depthDiff = hitDepth - baseDepth;
             float radius = baseShockwaveRadius * Mathf.Pow(1f / shockwaveDepthScale, depthDiff);
             radius *= baseMultiplier;

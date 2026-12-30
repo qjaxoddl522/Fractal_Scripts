@@ -33,6 +33,10 @@ public class BeamPattern : IEnemyPattern
     [Tooltip("스프레드 전체 각도 범위(도)")]
     [SerializeField] private float spreadAngle = 0f;
 
+    [Header("Sound")]
+    [Tooltip("빔 세트 발사 시 재생할 SFX (None 계열이면 재생하지 않음)")]
+    [SerializeField] private SoundManager.SFX fireSfx = SoundManager.SFX.EnemyBeam;
+
     [Header("Prefab Tuning Override (Optional)")]
     [Tooltip("true면 아래 값들로 프리팹의 내부 튜닝을 덮어씀. false면 프리팹 기본값 사용.\n" +
              "하나의 Beam 프리팹을 공유하면서 적마다 두께/타이밍을 달리하고 싶을 때 사용.")]
@@ -80,13 +84,13 @@ public class BeamPattern : IEnemyPattern
             float startAngle = baseAngle - (spreadAngle / 2f);
             float angleStep = spreadCount > 1 ? spreadAngle / (spreadCount - 1) : 0f;
 
+            SoundManager.soundManager?.PlaySFX(fireSfx);
+
             for (int j = 0; j < spreadCount; j++)
             {
                 float currentAngle = startAngle + angleStep * j;
                 Quaternion rot = Quaternion.Euler(0f, 0f, currentAngle);
 
-                // Owner의 자식으로 생성해 Owner의 FractalScaler 스케일(= Depth 배율)을 상속받도록 한다.
-                // 이후 Owner가 움직이거나 스케일이 바뀌어도 빔이 자연스럽게 따라간다.
                 GameObject beamObj = UnityEngine.Object.Instantiate(beamPrefab, ctx.Owner);
                 beamObj.transform.localPosition = Vector3.zero;
                 // 겨냥 각도는 월드 기준으로 계산했으므로 rotation(world)에 대입 (Owner가 회전해도 안전)
@@ -110,6 +114,9 @@ public class BeamPattern : IEnemyPattern
                             pulseFrequency,
                             fadeOutDuration);
                     }
+                    // 잡몹 빔은 BeamPattern.fireSfx(EnemyBeam)로 자체 사운드를 이미 재생하므로
+                    // Beam 프리팹에 묶인 보스용 차지/발사/종료 SFX가 중첩 재생되지 않도록 모두 끈다.
+                    beam.SuppressSfx();
                     beam.Initialize(beamLength);
                 }
                 else

@@ -15,7 +15,11 @@ public enum EffectId
 
     // 보스 관련
     BossDeath = 20,
+    Boss1Death = 21,
+    Boss2Death = 22,
+    Boss3Death = 23,
 
     // 플레이어 관련
     PlayerHit = 30,
+    PlayerHeal = 31,
 }

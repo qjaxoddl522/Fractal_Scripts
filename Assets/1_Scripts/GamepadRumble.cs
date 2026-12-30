@@ -45,7 +45,6 @@ public class GamepadRumble : MonoBehaviour
 
     private void HandleWallBroken(CellData cell, WallDirection dir)
     {
-        Debug.Log("Rumble started.");
         if (Gamepad.current == null)
             return;
 

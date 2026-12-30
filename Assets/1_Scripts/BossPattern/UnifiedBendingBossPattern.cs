@@ -25,6 +25,10 @@ public class UnifiedBendingBossPattern : IBossPattern
     [Tooltip("플레이어 셀 외에 추가로 쪼갤 그리드 개수 (기본 1 = 총 2개 쪼갬)")]
     [SerializeField] private int extraSubdivisions = 1; 
 
+    [Header("Sound")]
+    [Tooltip("탄막 발사 시 재생할 SFX")]
+    [SerializeField] private SoundManager.SFX fireSfx = SoundManager.SFX.BossBending;
+
     public bool IsBlocking => true;
 
     public IEnumerator Execute(MonoBehaviour boss, BossContext context)
@@ -39,7 +43,7 @@ public class UnifiedBendingBossPattern : IBossPattern
             if (useSubdivision)
             {
                 // 1. 플레이어 셀 확보
-                CellData playerCell = context.Grid.GetPlayerCurrentCell(context.Player);
+                CellData playerCell = context.GetSubdivideTargetExcludingPlayerAndBoss();
                 if (playerCell != null) parentCells.Add(playerCell);
 
                 // 2. 추가 랜덤 셀 확보
@@ -68,6 +72,8 @@ public class UnifiedBendingBossPattern : IBossPattern
                 yield return new WaitForSeconds(0.5f);
             }
 
+            SoundManager.soundManager?.PlaySFX(fireSfx);
+
             float angleStep = 360f / totalBullets;
             for (int i = 0; i < totalBullets; i++)
             {
@@ -95,7 +101,7 @@ public class UnifiedBendingBossPattern : IBossPattern
                 if (i % 5 == 0) yield return new WaitForSeconds(fireRate);
             }
 
-            yield return new WaitForSeconds(bendDelay + 2.0f);
+            yield return new WaitForSeconds(bendDelay + 5.0f);
         }
         finally
         {

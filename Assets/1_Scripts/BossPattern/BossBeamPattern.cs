@@ -67,7 +67,7 @@ public class BossBeamPattern : IBossPattern
             // 🌟 보스 기믹 발동: 발사 전 플레이어 발 밑을 쪼갬
             if (subdividePlayerGrid && context.Player != null)
             {
-                targetCell = context.Grid.GetPlayerCurrentCell(context.Player);
+                targetCell = context.GetSubdivideTargetExcludingPlayerAndBoss();
                 if (targetCell != null)
                 {
                     subCells = context.SubdivideTracked(targetCell);
@@ -94,7 +94,6 @@ public class BossBeamPattern : IBossPattern
                     float currentAngle = startAngle + (j * spreadAngle);
                     Quaternion rot = Quaternion.Euler(0, 0, currentAngle);
 
-                    // 빔을 보스의 자식으로 생성
                     GameObject beamObj = Object.Instantiate(beamPrefab, runner.transform);
                     beamObj.transform.localPosition = Vector3.zero;
                     beamObj.transform.rotation = rot;
@@ -109,8 +108,8 @@ public class BossBeamPattern : IBossPattern
                         if (overridePrefabTuning)
                         {
                             beam.ApplySettings(
-                                thickness, edgeCircleScaleMultiplier, warnDuration, 
-                                attackDuration, launchDuration, pulseAmplitude, 
+                                thickness, edgeCircleScaleMultiplier, warnDuration,
+                                attackDuration, launchDuration, pulseAmplitude,
                                 pulseFrequency, fadeOutDuration);
                         }
                         beam.Initialize(beamLength);

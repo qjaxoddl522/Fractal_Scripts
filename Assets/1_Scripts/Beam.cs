@@ -54,12 +54,36 @@ public class Beam : MonoBehaviour
     private Vector3 indicatorEdgeCircleBaseLocalPos;
     private Vector3 indicatorEdgeCircleBaseLocalScale;
 
+    [Header("Charge Sound")]
+    [Tooltip("인디케이터 동안 볼륨이 0→100%로 페이드인되며, 인디케이터 종료(=빔 발사) 순간 정지하는 차지 SFX")]
+    [SerializeField] private bool useChargeSfx = false;
+    [SerializeField] private SoundManager.SFX chargeSfx = SoundManager.SFX.BossBeamIndicator;
+
+    [Header("Shoot Sound")]
+    [Tooltip("빔 발사(인디케이터 종료) 순간부터 attack 종료(소멸 페이즈 끝)까지 루프 재생되는 SFX")]
+    [SerializeField] private bool useShootSfx = false;
+    [SerializeField] private SoundManager.SFX shootSfx = SoundManager.SFX.BossBeamShoot;
+    [Range(0f, 1f)]
+    [SerializeField] private float shootSfxVolume = 1f;
+
+    [Header("End Sound")]
+    [Tooltip("빔이 완전히 사라지는 순간 한 번 재생되는 일회성 종료 SFX")]
+    [SerializeField] private bool useEndSfx = false;
+    [SerializeField] private SoundManager.SFX endSfx = SoundManager.SFX.BossBeamEnd;
+    [Range(0f, 1f)]
+    [SerializeField] private float endSfxVolume = 1f;
+
     [Header("Debug")]
     [Tooltip("true면 Awake에서 autoStartLength로 즉시 Initialize를 호출. 테스트 씬 전용이며 EnemyPattern으로 사용할 땐 false로 둘 것")]
     [SerializeField] private bool autoStartOnAwake = true;
     [SerializeField] private float autoStartLength = 30f;
 
     private Coroutine beamRoutine;
+
+    private AudioSource chargeAudioSource;
+    private AudioClip chargeClip;
+    private AudioSource shootAudioSource;
+    private AudioClip shootClip;
 
     private void Awake()
     {
@@ -105,6 +129,17 @@ public class Beam : MonoBehaviour
     }
 
     /// <summary>
+    /// 한 패턴에서 동일 빔 프리팹이 다수 동시 생성될 때 사운드가 N배로 누적되는 것을 방지하기 위해
+    /// 차지/발사/종료 SFX를 모두 비활성화한다. Initialize 호출 전에 사용.
+    /// </summary>
+    public void SuppressSfx()
+    {
+        useChargeSfx = false;
+        useShootSfx = false;
+        useEndSfx = false;
+    }
+
+    /// <summary>
     /// 빔 길이를 Attack의 X 스케일로 적용하고 패턴을 시작한다.
     /// Beam 루트는 스케일하지 않으므로 EdgeCircle 같은 다른 자식은 왜곡되지 않는다.
     /// Instantiate 직후 호출할 것.
@@ -113,8 +148,13 @@ public class Beam : MonoBehaviour
     {
         if (beamRoutine != null)
         {
+            // 기존 BeamRoutine을 중단할 때 루프 사운드도 함께 정지하지 않으면
+            // SoundManager 공유 채널의 차지/발사 SFX가 정지 시점 볼륨으로 영구 재생된다.
+            // (대표적인 트리거: 프리팹 autoStartOnAwake=true → Awake에서 1차 Initialize →
+            //  패턴이 Initialize를 다시 호출하여 1차 코루틴이 사운드 정지 전 강제 중단되는 경우)
             StopCoroutine(beamRoutine);
             beamRoutine = null;
+            StopLoopSounds();
         }
 
         // Indicator/Attack: X = length, Y = thickness (두께), Z는 원본 유지
@@ -150,6 +190,14 @@ public class Beam : MonoBehaviour
 
     private IEnumerator BeamRoutine()
     {
+        // 차지 사운드 시작: 길이는 loop=true로 관리하므로 클립 길이와 warnDuration이 달라도 그대로 채워진다.
+        if (useChargeSfx && SoundManager.soundManager != null)
+        {
+            chargeAudioSource = SoundManager.soundManager.PlaySFXManaged(chargeSfx, 0f, loop: true);
+            if (chargeAudioSource != null)
+                chargeClip = chargeAudioSource.clip;
+        }
+
         if (indicator != null)
         {
             // 경고 범위가 끝까지 명확히 보이도록 스케일은 유지하고 알파만 페이드.
@@ -182,6 +230,10 @@ public class Beam : MonoBehaviour
                     edgeRenderers[i].color = new Color(c.r, c.g, c.b, c.a * alpha);
                 }
 
+                // 채널이 다른 SFX에 재할당되지 않았을 때만 볼륨 갱신.
+                if (chargeAudioSource != null && chargeAudioSource.clip == chargeClip)
+                    chargeAudioSource.volume = t;
+
                 yield return null;
             }
 
@@ -203,10 +255,25 @@ public class Beam : MonoBehaviour
             }
         }
 
+        // 인디케이터 종료 시점: 차지 사운드 정지 (loop=true로 재생 중이므로 명시적 Stop이 필요).
+        if (chargeAudioSource != null && chargeAudioSource.clip == chargeClip)
+        {
+            chargeAudioSource.Stop();
+            chargeAudioSource.loop = false;
+        }
+
         // Indicator 축소 완료 시점에 Attack + EdgeCircle 활성화
         if (attack != null)
         {
             attack.SetActive(true);
+
+            // 발사 사운드 시작: attack이 끝날 때까지 루프 재생.
+            if (useShootSfx && SoundManager.soundManager != null)
+            {
+                shootAudioSource = SoundManager.soundManager.PlaySFXManaged(shootSfx, shootSfxVolume, loop: true);
+                if (shootAudioSource != null)
+                    shootClip = shootAudioSource.clip;
+            }
 
             Transform at = attack.transform;
             Vector3 baseScale = at.localScale;
@@ -312,6 +379,54 @@ public class Beam : MonoBehaviour
             yield return new WaitForSeconds(attackDuration);
         }
 
+        // attack 종료: 발사 루프 사운드 정지 (loop=true로 재생 중이므로 명시적 Stop 필요).
+        if (shootAudioSource != null && shootAudioSource.clip == shootClip)
+        {
+            shootAudioSource.Stop();
+            shootAudioSource.loop = false;
+        }
+
+        // 빔 소멸 순간 일회성 종료 SFX 재생.
+        if (useEndSfx && SoundManager.soundManager != null)
+            SoundManager.soundManager.PlaySFX(endSfx, endSfxVolume);
+
         Destroy(gameObject);
+    }
+
+    /// <summary>
+    /// 적 사망 등 외부 사유로 빔을 즉시 중단해야 할 때 호출한다.
+    /// BeamRoutine을 중단하고 차지/발사 루프 사운드를 동기적으로 정지한 뒤 GameObject를 파괴한다.
+    /// 종료 SFX는 재생하지 않는다 (자연 종료가 아니므로).
+    /// </summary>
+    public void Abort()
+    {
+        if (beamRoutine != null)
+        {
+            StopCoroutine(beamRoutine);
+            beamRoutine = null;
+        }
+        StopLoopSounds();
+        if (gameObject != null) Destroy(gameObject);
+    }
+
+    private void StopLoopSounds()
+    {
+        if (chargeAudioSource != null && chargeAudioSource.clip == chargeClip)
+        {
+            chargeAudioSource.Stop();
+            chargeAudioSource.loop = false;
+        }
+        if (shootAudioSource != null && shootAudioSource.clip == shootClip)
+        {
+            shootAudioSource.Stop();
+            shootAudioSource.loop = false;
+        }
+    }
+
+    // Destroy 경로(부모 적 파괴 시 자식 캐스케이드 등)로 빔이 사라질 때도 SoundManager 공유
+    // AudioSource에서 루프 사운드가 새지 않도록 OnDestroy에서 한 번 더 보장한다.
+    private void OnDestroy()
+    {
+        StopLoopSounds();
     }
 }

@@ -28,6 +28,12 @@ public class FractalScaler : MonoBehaviour
 
     private Vector3 baseLocalScale;
 
+    /// <summary>
+    /// 외부에서 추가로 곱하는 스케일 배율. transform.localScale에만 반영되며
+    /// CurrentMultiplier(이동 속도 등)에는 영향을 주지 않습니다.
+    /// </summary>
+    private float externalScaleMultiplier = 1f;
+
     // 내부 상태를 외부에 노출 (시각적 스케일 및 렌더링용)
     public float VisualScale => CurrentMultiplier;
     public CellData CurrentCell { get; private set; }
@@ -42,7 +48,7 @@ public class FractalScaler : MonoBehaviour
 
         UpdateTargetMultiplier();
         CurrentMultiplier = targetMultiplier;
-        transform.localScale = baseLocalScale * CurrentMultiplier;
+        transform.localScale = baseLocalScale * CurrentMultiplier * externalScaleMultiplier;
     }
 
     private void Update()
@@ -58,9 +64,6 @@ public class FractalScaler : MonoBehaviour
         {
             if (targetMultiplier > CurrentMultiplier)
             {
-                // 비례 성장: 프레임당 증가량을 현재 크기에 비례하게 제한.
-                // 3x depth 전환(~0.27s)과 9x depth 전환(~0.55s)이 자연스럽게 비례하며,
-                // 총알이 경계를 넘어도 안쪽 프랙탈 영역을 즉시 덮지 않음.
                 float maxStep = CurrentMultiplier * scaleUpSpeed * Time.deltaTime;
                 CurrentMultiplier = Mathf.MoveTowards(CurrentMultiplier, targetMultiplier, maxStep);
             }
@@ -68,7 +71,7 @@ public class FractalScaler : MonoBehaviour
             {
                 CurrentMultiplier = Mathf.Lerp(CurrentMultiplier, targetMultiplier, scaleDownSpeed * Time.deltaTime);
             }
-            transform.localScale = baseLocalScale * CurrentMultiplier;
+            transform.localScale = baseLocalScale * CurrentMultiplier * externalScaleMultiplier;
         }
     }
 
@@ -105,7 +108,14 @@ public class FractalScaler : MonoBehaviour
 
         UpdateTargetMultiplier();
         CurrentMultiplier = targetMultiplier;
-        transform.localScale = baseLocalScale * CurrentMultiplier;
+        transform.localScale = baseLocalScale * CurrentMultiplier * externalScaleMultiplier;
+    }
+
+    public void SetExternalScaleMultiplier(float multiplier)
+    {
+        externalScaleMultiplier = Mathf.Max(0.01f, multiplier);
+        if (baseLocalScale != Vector3.zero)
+            transform.localScale = baseLocalScale * CurrentMultiplier * externalScaleMultiplier;
     }
 
     public void AddDepthOffset(int offsetAmount)

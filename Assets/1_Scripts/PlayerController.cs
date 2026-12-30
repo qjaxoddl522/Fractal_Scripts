@@ -110,6 +110,8 @@ public class PlayerController : MonoBehaviour
     [SerializeField] private Color wallBreakHitstopColor = Color.white;
 
     // --- State Variables ---
+    private float baselineMoveSpeed;
+    private bool dashEndPending = false;
     private float currentSpeedBonusTimer = 0f;
     private float currentDashCooldownTimer = 0f;
     private float diagonalGraceTimer = 0f;
@@ -130,6 +132,7 @@ public class PlayerController : MonoBehaviour
     private int waveBulletDamageBonus;
     private float waveBulletSpeedBonus;
     private float waveBulletScaleBonus;
+    private int waveBulletCountDivisor = 1;
 
     // --- Components ---
     private FractalScaler fractalScaler;
@@ -152,17 +155,24 @@ public class PlayerController : MonoBehaviour
     public Vector2 InputDirection => GetInputDirection();
     
     public float MoveSpeed => baseMoveSpeed;
-    public int WaveBulletCount => waveBulletCount;
+    public int WaveBulletCount => Mathf.Max(1, waveBulletCount / Mathf.Max(1, waveBulletCountDivisor));
+    public float WaveSpreadAngle => waveSpreadAngle;
     public int WaveBulletDamageBonus => waveBulletDamageBonus;
 
     public void AddMoveSpeed(float amount) => baseMoveSpeed = Mathf.Max(0f, baseMoveSpeed + amount);
     public void AddWaveBulletCount(int amount) => waveBulletCount = Mathf.Max(0, waveBulletCount + amount);
+    public void SetWaveBulletCount(int count) => waveBulletCount = Mathf.Max(1, count);
+    public void SetWaveBulletCountDivisor(int divisor) => waveBulletCountDivisor = Mathf.Max(1, divisor);
+    public void SetWaveSpreadAngle(float angle) => waveSpreadAngle = Mathf.Clamp(angle, 5f, 360f);
     public void AddWaveBulletDamage(int amount) => waveBulletDamageBonus += amount;
     public void AddWaveBulletSpeed(float amount) => waveBulletSpeedBonus += amount;
     public void AddWaveBulletScale(float amount) => waveBulletScaleBonus += amount;
 
+    private float DashSpeedRatio => baselineMoveSpeed > 0f ? baseMoveSpeed / baselineMoveSpeed : 1f;
+
     private void Start()
     {
+        baselineMoveSpeed = baseMoveSpeed;
         originalScale = transform.localScale;
 
         if (gridManager == null) gridManager = FindFirstObjectByType<GridManager>();
@@ -233,24 +243,29 @@ public class PlayerController : MonoBehaviour
         }
         lastMultiplier = currentMulti;
 
-        bool wasDashingBeforeMovement = isDashing;
         HandleMovement();
         ClampToCombatArenaIfNeeded();
         ResolveChoiceCooldownWalls();
-        bool dashJustEnded = wasDashingBeforeMovement && !isDashing;
 
-        ApplyFractalChoiceBlockingIfNeeded(dashJustEnded);
+        ApplyFractalChoiceBlockingIfNeeded(false);
         CheckDimensionalBreak();
 
-        // ==========================================
-        // 대시 종료: 잔상을 잠시 유지(끄기는 유예 시간 후)
-        // ==========================================
+        // 모든 대시 판정(벽 파괴·스테이지 진입)이 끝난 후 대시 종료를 확정
+        bool dashJustEnded = false;
+        if (dashEndPending)
+        {
+            isDashing = false;
+            isSliding = false;
+            currentSpeedBonusTimer = postDashSpeedBonusDuration;
+            dashEndPending = false;
+            dashJustEnded = true;
+        }
+
         if (dashJustEnded)
         {
             currentTrailGraceTimer = trailGraceTime;
         }
 
-        // 대시 중이 아닐 때만 유예 타이머 감소, 0이 되면 잔상 끄기
         if (!isDashing && currentTrailGraceTimer > 0f)
         {
             currentTrailGraceTimer -= Time.deltaTime;
@@ -300,6 +315,7 @@ public class PlayerController : MonoBehaviour
         isDashing = true;
         isSliding = false;
         
+        SoundManager.soundManager?.PlaySFX(SoundManager.SFX.Dash);
         currentDashCooldownTimer = dashCooldown;
 
         dashStartCell = gridManager.GetCellAtPosition(transform.position);
@@ -308,7 +324,7 @@ public class PlayerController : MonoBehaviour
         Vector2 inputDir = GetInputDirection();
         if (inputDir == Vector2.zero) inputDir = lastInputDirection;
 
-        currentVelocity = inputDir * (dashForce * fractalScaler.CurrentMultiplier);
+        currentVelocity = inputDir * (dashForce * DashSpeedRatio * fractalScaler.CurrentMultiplier);
 
         // 대시 시작: 잔상 켜기(이전에 남은 유예 타이머는 리셋)
         if (dashTrail != null)
@@ -331,15 +347,14 @@ public class PlayerController : MonoBehaviour
 
         if (isDashing)
         {
-            float friction = isSliding ? slideFriction : normalFriction;
+            float sr = DashSpeedRatio;
+            float friction = (isSliding ? slideFriction : normalFriction) * sr;
             currentVelocity = Vector2.Lerp(currentVelocity, Vector2.zero, friction * Time.deltaTime);
 
-            float pureActualSpeed = baseMoveSpeed * fractalScaler.CurrentMultiplier;
-            if (currentVelocity.magnitude < pureActualSpeed)
+            float dashEndSpeed = baselineMoveSpeed * fractalScaler.CurrentMultiplier;
+            if (currentVelocity.magnitude < dashEndSpeed)
             {
-                isDashing = false;
-                isSliding = false;
-                currentSpeedBonusTimer = postDashSpeedBonusDuration;
+                dashEndPending = true;
             }
         }
         else
@@ -348,15 +363,31 @@ public class PlayerController : MonoBehaviour
             currentVelocity = Vector2.Lerp(currentVelocity, targetVelocity, 15f * Time.deltaTime);
         }
 
-        // Enter(충돌) 판정용 move 이전: preMovePos / preMoveCell
-        Vector3 preMovePos = transform.position;
-        CellData preMoveCell = gridManager.GetCellAtPosition(preMovePos);
+        Vector2 frameDelta = currentVelocity * Time.deltaTime;
+        float frameDistance = frameDelta.magnitude;
 
-        transform.Translate(currentVelocity * Time.deltaTime, Space.World);
+        float smallestCell = gridManager.MapBounds.width
+                             / gridManager.RootGridCount.x
+                             / Mathf.Pow(3, gridManager.maxDepth);
+        float maxStep = smallestCell * 0.5f;
 
-        ClampToMapBounds();
-        ClampToActiveRoomBounds();
-        ClampAgainstInnerFractals(preMovePos, preMoveCell);
+        int steps = (maxStep > 0f && frameDistance > maxStep)
+            ? Mathf.Min(Mathf.CeilToInt(frameDistance / maxStep), 10)
+            : 1;
+
+        Vector2 stepDelta = frameDelta / steps;
+
+        for (int i = 0; i < steps; i++)
+        {
+            Vector3 preMovePos = transform.position;
+            CellData preMoveCell = gridManager.GetCellAtPosition(preMovePos);
+
+            transform.Translate(stepDelta, Space.World);
+
+            ClampToMapBounds();
+            ClampToActiveRoomBounds();
+            ClampAgainstInnerFractals(preMovePos, preMoveCell);
+        }
     }
 
     private void ClampToActiveRoomBounds()
@@ -716,6 +747,7 @@ public class PlayerController : MonoBehaviour
         }
 
         gridManager.BreakSpecificWall(ctx.CellToBreak, ctx.BrokenDir, riftRecoveryTime);
+        SoundManager.soundManager?.PlaySFX(SoundManager.SFX.GridBreak);
 
         Transform cellVisualTransform = gridManager.transform.Find(ctx.CellToBreak.CellID);
         if (cellVisualTransform != null)
@@ -738,16 +770,12 @@ public class PlayerController : MonoBehaviour
     {
         Time.timeScale = hitstopTimeScale;
 
-        Color previousColor = Color.white;
         if (spriteRenderer != null)
-        {
-            previousColor = spriteRenderer.color; 
             spriteRenderer.color = wallBreakHitstopColor;
-        }
         
         yield return new WaitForSecondsRealtime(hitstopDuration);
         
-        if (spriteRenderer != null) spriteRenderer.color = previousColor;
+        if (spriteRenderer != null) spriteRenderer.color = originalColorValue;
 
         Time.timeScale = 1f;
         hitstopCoroutine = null;
@@ -755,6 +783,12 @@ public class PlayerController : MonoBehaviour
 
     private void OnDisable()
     {
+        if (hitstopCoroutine != null)
+        {
+            StopCoroutine(hitstopCoroutine);
+            hitstopCoroutine = null;
+        }
+        if (spriteRenderer != null) spriteRenderer.color = originalColorValue;
         if (Time.timeScale != 1f) Time.timeScale = 1f;
     }
 
@@ -764,16 +798,17 @@ public class PlayerController : MonoBehaviour
     /// </summary>
     private void SpawnAttackFan(Vector2 origin, Vector2 forward)
     {
-        if (playerWaveBulletPrefab == null || waveBulletCount <= 0) return;
+        int bulletCount = WaveBulletCount;
+        if (playerWaveBulletPrefab == null || bulletCount <= 0) return;
         if (forward.sqrMagnitude < 0.0001f) forward = lastInputDirection;
 
         int attackId = ++_nextAttackId;
 
         float baseAngle = Mathf.Atan2(forward.y, forward.x) * Mathf.Rad2Deg;
         float startAngle = baseAngle - (waveSpreadAngle / 2f);
-        float angleStep = waveBulletCount > 1 ? waveSpreadAngle / (waveBulletCount - 1) : 0f;
+        float angleStep = bulletCount > 1 ? waveSpreadAngle / (bulletCount - 1) : 0f;
 
-        for (int i = 0; i < waveBulletCount; i++)
+        for (int i = 0; i < bulletCount; i++)
         {
             float angle = (startAngle + angleStep * i) * Mathf.Deg2Rad;
             Vector2 dir = new Vector2(Mathf.Cos(angle), Mathf.Sin(angle));
@@ -811,6 +846,8 @@ public class PlayerController : MonoBehaviour
     
     private void TriggerDamageFeedback()
     {
+        SoundManager.soundManager?.PlaySFX(SoundManager.SFX.PlayerHit);
+
         if (camController != null) camController.AddShake(damageShakeIntensity, damageShakeDuration);
 
         if (damageFlashCoroutine != null)
@@ -848,10 +885,19 @@ public class PlayerController : MonoBehaviour
     {
         isDashing = false;
         isSliding = false;
+        dashEndPending = false;
         currentVelocity = Vector2.zero;
         currentSpeedBonusTimer = 0f;
         dashStartCell = null;
         currentTrailGraceTimer = 0f;
+
+        if (hitstopCoroutine != null)
+        {
+            StopCoroutine(hitstopCoroutine);
+            hitstopCoroutine = null;
+            if (spriteRenderer != null) spriteRenderer.color = originalColorValue;
+            if (Time.timeScale != 1f) Time.timeScale = 1f;
+        }
 
         if (dashTrail != null)
         {
@@ -878,11 +924,12 @@ public class PlayerController : MonoBehaviour
             dashDir = inputDir != Vector2.zero ? inputDir : lastInputDirection;
         }
 
+        int bulletCount = WaveBulletCount;
         float baseAngle = Mathf.Atan2(dashDir.y, dashDir.x) * Mathf.Rad2Deg;
         float startAngle = baseAngle - (waveSpreadAngle / 2f);
-        float angleStep = waveBulletCount > 1 ? waveSpreadAngle / (waveBulletCount - 1) : 0f;
+        float angleStep = bulletCount > 1 ? waveSpreadAngle / (bulletCount - 1) : 0f;
 
-        for (int i = 0; i < waveBulletCount; i++)
+        for (int i = 0; i < bulletCount; i++)
         {
             float angle = startAngle + (angleStep * i);
             Vector2 dir = new Vector2(Mathf.Cos(angle * Mathf.Deg2Rad), Mathf.Sin(angle * Mathf.Deg2Rad));

@@ -33,7 +33,7 @@ public class AlternatingLaserBossPattern : IBossPattern
         if (laserPrefab == null) yield break;
 
         // 1. 그리드 조작 (보스 전용 기믹)
-        CellData playerCell = context.Grid.GetPlayerCurrentCell(context.Player);
+        CellData playerCell = context.GetSubdivideTargetExcludingPlayerAndBoss();
         List<CellData> subCells = null;
 
         try

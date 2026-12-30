@@ -19,7 +19,7 @@ public class SweepingPattern : IBossPattern
 
         if (bulletPrefab == null) yield break;
 
-        CellData playerCellD0 = ctx.Grid.GetPlayerCurrentCell(ctx.Player);
+        CellData playerCellD0 = ctx.GetSubdivideTargetExcludingPlayerAndBoss();
         List<CellData> subCellsD1 = null;
 
         try
